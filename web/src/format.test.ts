@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -49,5 +49,17 @@ describe('parseFailure', () => {
     expect(parseFailure(null)).toBeNull()
     expect(parseFailure({ reason_code: 3 })).toBeNull()
     expect(parseFailure({ reason_code: 'x', breakdown_seconds: { a: 'b' } })).toBeNull()
+  })
+})
+
+describe('timelineMax', () => {
+  it('is at least 30 minutes', () => {
+    expect(timelineMax([600, 1200])).toBe(1800)
+  })
+  it('rounds the longest cycle up to the next 5 minutes', () => {
+    expect(timelineMax([1694, 2050])).toBe(2100)
+  })
+  it('handles an empty page', () => {
+    expect(timelineMax([])).toBe(1800)
   })
 })

@@ -52,3 +52,12 @@ export function parseFailure(v: unknown): Failure | null {
   if (!Object.values(breakdown_seconds).every((n) => typeof n === 'number')) return null
   return { reason_code, breakdown_seconds: breakdown_seconds as Record<string, number> }
 }
+
+const TIMELINE_FLOOR_SECONDS = 30 * 60
+const TIMELINE_STEP_SECONDS = 5 * 60
+
+/** Shared timeline length for a page of cycles: ≥ 30 min, rounded up to 5 min. */
+export function timelineMax(durations: number[]): number {
+  const longest = Math.max(0, ...durations)
+  return Math.max(TIMELINE_FLOOR_SECONDS, Math.ceil(longest / TIMELINE_STEP_SECONDS) * TIMELINE_STEP_SECONDS)
+}
