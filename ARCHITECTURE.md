@@ -17,7 +17,7 @@ api/<domain>/<entity>/      one package per entity, grouped by domain:
   execution/                runtime / shop floor: plcevent (ingest), order
   quality/                  cycle (5–15 min judgement), fault (bad PLC data), analytics
   design/                   master data: event (type registry), part, customer, actor
-  common/                   health
+  common/                   health, benchmark (live software metrics, capacity tests)
 model/                      plain structs (json / db / validate tags); no logic, no api imports
 lib/                        shared plumbing only: reqctx, route, errorhandler, response,
                             datastore, testdb, metrics (Prometheus)
@@ -75,6 +75,8 @@ Master-data packages without endpoints (`design/*`) have no handler until they n
 6. **Metrics.** `route.Mount` measures every route (count, latency, in-flight) with bounded
    labels (the route pattern, a status class). Ingest reports line outcomes. A request the
    client abandons is `499`, not a 5xx. Analytics endpoints read only; they never write.
+   Capacity tests run a second ingest stack on the scratch schema `mes_bench`, which records
+   no metrics and logs nothing, so a test never touches real data or skews the live numbers.
 7. **Schema changes are migrations** in `db/migrations`, named
    `<timestamp>_<TICKET>-<description>.sql`. App code never edits schema; the server runs
    `db.Up` at start. Reference data (event types, the `admin` actor) is seeded by migration.

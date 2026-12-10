@@ -1,6 +1,9 @@
 // Thin wrappers over the generated client (src/api/mes.ts, from `make swagger`):
 // they turn non-2xx responses into errors for usePolling.
 import {
+  getV1BenchmarkLive,
+  getV1BenchmarkRuns,
+  postV1BenchmarkRuns,
   getV1AnalyticsJobsJobId,
   getV1AnalyticsService,
   getV1AnalyticsShopfloor,
@@ -9,7 +12,10 @@ import {
   getV1FaultsSummary,
   type GetV1CyclesParams,
   type ModelCyclePage,
+  type ModelBenchmarkParams,
+  type ModelBenchmarkRun,
   type ModelFaultCount,
+  type ModelLiveMetrics,
   type ModelJobAnalytics,
   type ModelServiceMetrics,
   type ModelShopFloor,
@@ -50,5 +56,27 @@ export async function fetchServiceMetrics(signal?: AbortSignal): Promise<ModelSe
 export async function fetchJob(jobID: string, signal?: AbortSignal): Promise<ModelJobAnalytics> {
   const res = await getV1AnalyticsJobsJobId(jobID, { signal })
   if (res.status !== 200) throw new Error(`/v1/analytics/jobs/${jobID}: HTTP ${res.status}`)
+  return res.data
+}
+
+export async function fetchLive(signal?: AbortSignal): Promise<ModelLiveMetrics> {
+  const res = await getV1BenchmarkLive({ signal })
+  if (res.status !== 200) throw new Error(`/v1/benchmark/live: HTTP ${res.status}`)
+  return res.data
+}
+
+export async function fetchBenchmarkRuns(signal?: AbortSignal): Promise<ModelBenchmarkRun[]> {
+  const res = await getV1BenchmarkRuns({ signal })
+  if (res.status !== 200) throw new Error(`/v1/benchmark/runs: HTTP ${res.status}`)
+  return res.data
+}
+
+/** Starts a capacity test; resolves when it finishes (seconds to tens of seconds). */
+export async function runBenchmark(params: ModelBenchmarkParams): Promise<ModelBenchmarkRun> {
+  const res = await postV1BenchmarkRuns(params)
+  if (res.status !== 201) {
+    const msg = (res.data as { message?: string }).message ?? `HTTP ${res.status}`
+    throw new Error(msg)
+  }
   return res.data
 }

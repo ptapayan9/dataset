@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchCycles, fetchFaults, fetchServiceMetrics, fetchShopFloor, fetchSummary } from './fetchers'
 import { AnalyticsPanel } from './components/AnalyticsPanel'
 import { JobDrawer } from './components/JobDrawer'
+import { BenchmarkPage } from './components/BenchmarkPage'
 import { FailedCycles } from './components/FailedCycles'
 import { FaultSummary } from './components/FaultSummary'
 import { MachineTable } from './components/MachineTable'
@@ -13,6 +14,49 @@ const PAGE = 50
 const MAX_ROWS = 500 // service's max page size
 
 export default function App() {
+  const [view, setView] = useViewParam()
+  return (
+    <>
+      <nav className="topbar">
+        <span className="brand">MES</span>
+        <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={view === 'cycles'} className={view === 'cycles' ? 'tab tab-on' : 'tab'} onClick={() => setView('cycles')}>
+            Cycle Observability
+          </button>
+          <button type="button" role="tab" aria-selected={view === 'benchmark'} className={view === 'benchmark' ? 'tab tab-on' : 'tab'} onClick={() => setView('benchmark')}>
+            Software Benchmark
+          </button>
+        </div>
+        <span className="live"><i className="dot" />Live</span>
+      </nav>
+      {view === 'benchmark' ? <BenchmarkPage /> : <CycleObservability />}
+    </>
+  )
+}
+
+type View = 'cycles' | 'benchmark'
+
+/** The open page lives in the URL (?view=benchmark). */
+function useViewParam(): [View, (v: View) => void] {
+  const read = (): View => (new URLSearchParams(window.location.search).get('view') === 'benchmark' ? 'benchmark' : 'cycles')
+  const [view, setView] = useState<View>(read)
+  useEffect(() => {
+    const onPop = () => setView(read())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const write = useCallback((v: View) => {
+    const url = new URL(window.location.href)
+    if (v === 'benchmark') url.searchParams.set('view', 'benchmark')
+    else url.searchParams.delete('view')
+    url.searchParams.delete('job')
+    window.history.pushState(null, '', url)
+    setView(v)
+  }, [])
+  return [view, write]
+}
+
+function CycleObservability() {
   const [machine, setMachine] = useState('')
   const [job, setJob] = useState('')
   const [limit, setLimit] = useState(PAGE)
@@ -36,13 +80,6 @@ export default function App() {
 
   return (
     <>
-    <nav className="topbar">
-      <span className="brand">MES</span>
-      <span className="live">
-        <i className={error ? 'dot dot-off' : 'dot'} />
-        {error ? 'Offline' : `Live · every ${POLL_MS / 1000}s`}
-      </span>
-    </nav>
     <div className="layout">
     <main>
       <header className="hero">

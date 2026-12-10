@@ -174,6 +174,8 @@ Prometheus on **http://localhost:9090**, scraping every 5 s and keeping 7 days.
 | `mes_http_request_duration_seconds` | histogram | `route` | latency per endpoint (p50/p95/p99) |
 | `mes_http_requests_in_flight` | gauge | | concurrent requests |
 | `mes_plc_events_total` | counter | `result` (accepted / duplicate / rejected / soft_fault) | PLC lines by outcome |
+| `mes_http_request_bytes_total`, `mes_http_response_bytes_total` | counter | `route` | data in / out per endpoint |
+| `mes_plc_line_stage_duration_seconds` | histogram | `stage` (parse / store) | per-line time to parse+validate vs. store |
 | `go_*`, `process_*` | | | memory, goroutines, CPU, open files |
 
 Labels are bounded (route patterns, not URLs; no job or event ids). A request the client
@@ -194,6 +196,36 @@ sum(rate(mes_http_requests_total{status="5xx"}[5m])) / sum(rate(mes_http_request
 | `GET /v1/analytics/shopfloor` | pass rate, p50/p95/p99 cycle time, where time is lost by phase, top delay reasons, presses with most failures, tools costing the most change time, top PLC alarms |
 | `GET /v1/analytics/jobs/{job_id}` | one job: cycle-time timeline, components, phase split, alarms, tool changes, presses |
 | `GET /v1/analytics/service` | events/s and requests/s (last minute), ingest and read latency, 5xx rate, line outcomes, uptime (works even when the database is down) |
+
+## Software benchmark
+
+The **Software Benchmark** tab (`?view=benchmark`) measures the software itself.
+
+- **Live:** lines/s, data in/out per second, requests/s, ingest p50/p95/p99, per-line parse and
+  store time, server errors, a per-endpoint latency and I/O table, the Postgres pool (in use,
+  waits) and the Go runtime (goroutines, heap, GC). Source: `GET /v1/benchmark/live`.
+- **Capacity test:** pick lines, concurrent clients and lines per request, then **Run
+  benchmark**. Synthetic PLC batches go over real HTTP to a second ingest stack bound to the
+  scratch schema `mes_bench`, so your data isn't touched. You get lines/s, MB/s, request
+  p50/p95/p99, accepted/rejected/failed and parse µs/line. Runs are kept (`GET /v1/benchmark/runs`)
+  and charted; one run at a time (a second gets `409`). From the command line:
+
+  ```sh
+  curl -X POST localhost:8080/v1/benchmark/runs -H 'Content-Type: application/json' \
+       -d '{"lines":10000,"concurrency":8,"batch_size":100}'
+  ```
+
+Measured on a laptop (Postgres in Docker), 10,000 lines each:
+
+| Clients × lines/request | Lines/s | MB/s | Request p95 |
+|---|---|---|---|
+| 2 × 50 | 1,142 | 0.60 | 93 ms |
+| 8 × 100 | 2,276 | 1.19 | 373 ms |
+| 16 × 250 | 2,700 | 1.42 | 1,447 ms |
+
+Parsing is about 4 µs per line; storing is about 3 ms per line (one transaction per line,
+several round trips). The database transaction is the bottleneck, and adding clients scales
+throughput until the connection pool is saturated.
 
 **Why a cycle was slow.** Failed cycles carry the phases the PLC reported (setup, tool
 change, material wait, cure, operator wait) with details and alarms. Hover a phase on a cycle's

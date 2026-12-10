@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax, formatDetail } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax, formatDetail, formatBytes, formatMicros } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -91,5 +91,23 @@ describe('formatDetail', () => {
     expect(formatDetail('pressure_actual_bar', 6.6)).toEqual(['pressure actual', '6.6 bar'])
     expect(formatDetail('requested_at', '2026-07-05T19:12:57Z')[1]).toMatch(/19:12|\d{1,2}:\d{2}/)
     expect(formatDetail('reason', 'broken')).toEqual(['reason', 'broken'])
+  })
+})
+
+describe('formatBytes', () => {
+  it('uses decimal units', () => {
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(999)).toBe('999 B')
+    expect(formatBytes(1500)).toBe('1.5 kB')
+    expect(formatBytes(2_340_000)).toBe('2.3 MB')
+    expect(formatBytes(5_100_000_000)).toBe('5.1 GB')
+  })
+})
+
+describe('formatMicros', () => {
+  it('switches to ms above 1000 µs', () => {
+    expect(formatMicros(35.2)).toBe('35 µs')
+    expect(formatMicros(2140)).toBe('2.1 ms')
+    expect(formatMicros(0)).toBe('—')
   })
 })
