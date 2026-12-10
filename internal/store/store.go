@@ -4,16 +4,19 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ptapayan9/dataset/api/design/actor"
 	"github.com/ptapayan9/dataset/api/design/customer"
 	"github.com/ptapayan9/dataset/api/design/event"
 	"github.com/ptapayan9/dataset/api/design/part"
+	"github.com/ptapayan9/dataset/api/quality/cycle"
 	"github.com/ptapayan9/dataset/api/quality/fault"
 	"github.com/ptapayan9/dataset/db"
 	"github.com/ptapayan9/dataset/internal/plc"
 	"github.com/ptapayan9/dataset/lib/datastore"
+	"github.com/ptapayan9/dataset/lib/reqctx"
 )
 
 const (
@@ -30,6 +33,7 @@ type Store struct {
 	parts     part.Service
 	actors    actor.Service
 	faults    fault.Service
+	cycles    cycle.Service
 }
 
 // Open connects, applies pending migrations (db module) and loads the registry.
@@ -60,7 +64,7 @@ func New(ctx context.Context, d *datastore.DB, w plc.Window) (*Store, error) {
 	}
 	return &Store{pool: d.Pool, window: w, events: events,
 		customers: customer.NewService(), parts: part.NewService(), actors: actor.NewService(),
-		faults: fault.NewService(d)}, nil
+		faults: fault.NewService(d), cycles: cycle.NewService(part.NewService(), w)}, nil
 }
 
 // Close releases the connection pool.
@@ -72,4 +76,11 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 // Registry returns the event types stored in the event table.
 func (s *Store) Registry(context.Context) (plc.Registry, error) {
 	return s.events.Registry(), nil
+}
+
+// readTx runs fn in a read-only transaction (bridge for the old read path).
+func (s *Store) readTx(ctx context.Context, fn func(rc *reqctx.Context) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		return fn(reqctx.New(ctx, "", nil, nil).WithTx(tx))
+	})
 }

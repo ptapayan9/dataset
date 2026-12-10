@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"math"
 	"testing"
 	"time"
 )
@@ -28,66 +27,6 @@ func seedCycles(t *testing.T, s *Store) {
 	add("cyc_d", "press_02", 0, false, "job_2")
 }
 
-func TestCycleSummary(t *testing.T) {
-	s := newTestStore(t)
-	seedCycles(t, s)
-	sum, err := s.CycleSummary(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.Total != 4 || sum.Passed != 2 || sum.Failed != 1 || sum.Open != 1 || sum.MissingStart != 0 {
-		t.Fatalf("summary = %+v", sum)
-	}
-	if math.Abs(sum.PassRate-2.0/3.0) > 1e-9 {
-		t.Fatalf("pass rate = %v", sum.PassRate)
-	}
-	if len(sum.Machines) != 2 || sum.Machines[0].MachineID != "press_01" || sum.Machines[0].Passed != 2 || sum.Machines[0].Failed != 1 {
-		t.Fatalf("machines = %+v", sum.Machines)
-	}
-	if sum.Machines[0].AvgSeconds != 840 { // (600+720+1200)/3
-		t.Fatalf("avg = %v", sum.Machines[0].AvgSeconds)
-	}
-	if sum.Machines[1].Open != 1 {
-		t.Fatalf("press_02 = %+v", sum.Machines[1])
-	}
-}
-
-func TestListCycles(t *testing.T) {
-	s := newTestStore(t)
-	seedCycles(t, s)
-	ctx := context.Background()
-
-	page, err := s.ListCycles(ctx, CycleFilter{Status: "failed"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Cycles) != 1 || page.Cycles[0].CycleID != "cyc_c" || page.Cycles[0].JobID != "job_2" ||
-		page.Cycles[0].ComponentID != "part_1-c01" || len(page.Cycles[0].Failure) == 0 ||
-		page.Cycles[0].DeviationSeconds == nil || *page.Cycles[0].DeviationSeconds != 300 {
-		t.Fatalf("failed page = %+v", page)
-	}
-
-	first, err := s.ListCycles(ctx, CycleFilter{MachineID: "press_01", Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(first.Cycles) != 1 || first.NextCursor == "" {
-		t.Fatalf("first page = %+v", first)
-	}
-	rest, err := s.ListCycles(ctx, CycleFilter{MachineID: "press_01", Limit: 10, Cursor: first.NextCursor})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rest.Cycles) != 2 || rest.NextCursor != "" || rest.Cycles[0].CycleID == first.Cycles[0].CycleID {
-		t.Fatalf("rest = %+v", rest)
-	}
-
-	byJob, err := s.ListCycles(ctx, CycleFilter{JobID: "job_1", ComponentID: "part_1-c01"})
-	if err != nil || len(byJob.Cycles) != 2 {
-		t.Fatalf("by job = %+v err=%v", byJob, err)
-	}
-}
-
 func TestGetOrder(t *testing.T) {
 	s := newTestStore(t)
 	seedCycles(t, s)
@@ -105,5 +44,23 @@ func TestGetOrder(t *testing.T) {
 	c := o.Components[0]
 	if c.ComponentID != "part_1-c01" || c.Failed != 1 || c.Open != 1 || c.Passed != 0 {
 		t.Fatalf("component = %+v", c)
+	}
+}
+
+func cycleStart(xid, cycleID, component string, ts time.Time) map[string]any {
+	return map[string]any{
+		"xid": xid, "timestamp": ts.Format(time.RFC3339), "event_type": "cycle_start", "quantity": 0,
+		"metadata": map[string]any{"cycle_id": cycleID, "component_id": component},
+	}
+}
+
+func cycleDone(xid, cycleID, component string, ts time.Time, cycleSeconds int, extra map[string]any) map[string]any {
+	meta := map[string]any{"cycle_id": cycleID, "component_id": component, "cycle_time_seconds": cycleSeconds}
+	for k, v := range extra {
+		meta[k] = v
+	}
+	return map[string]any{
+		"xid": xid, "timestamp": ts.Format(time.RFC3339), "event_type": "cycle_completed", "quantity": 7,
+		"metadata": meta,
 	}
 }

@@ -6,97 +6,23 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/ptapayan9/dataset/api/quality/cycle"
 	"github.com/ptapayan9/dataset/lib/reqctx"
 )
 
-// Cycle list paging limits.
-const (
-	DefaultCycleLimit = 50
-	MaxCycleLimit     = 500
-)
+// MaxCycleLimit is the largest page the old read path accepts (bridge, MES-2).
+const MaxCycleLimit = cycle.MaxLimit
 
-// CycleSummary returns totals and per-machine cycle results.
-func (s *Store) CycleSummary(ctx context.Context) (Summary, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT COALESCE(machine_id, ''),
-		       count(*) FILTER (WHERE status = 'passed'),
-		       count(*) FILTER (WHERE status = 'failed'),
-		       count(*) FILTER (WHERE status = 'open'),
-		       count(*) FILTER (WHERE status = 'missing_start'),
-		       COALESCE(avg(duration_seconds), 0)::float8,
-		       COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_seconds), 0)::float8
-		FROM cycle GROUP BY 1 ORDER BY 1`)
-	if err != nil {
-		return Summary{}, fmt.Errorf("cycle summary: %w", err)
-	}
-	machines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (MachineSummary, error) {
-		var m MachineSummary
-		err := r.Scan(&m.MachineID, &m.Passed, &m.Failed, &m.Open, &m.MissingStart, &m.AvgSeconds, &m.P95Seconds)
-		return m, err
-	})
-	if err != nil {
-		return Summary{}, fmt.Errorf("cycle summary: %w", err)
-	}
-	sum := Summary{Machines: machines}
-	for _, m := range machines {
-		sum.Passed += m.Passed
-		sum.Failed += m.Failed
-		sum.Open += m.Open
-		sum.MissingStart += m.MissingStart
-	}
-	sum.Total = sum.Passed + sum.Failed + sum.Open + sum.MissingStart
-	if done := sum.Passed + sum.Failed; done > 0 {
-		sum.PassRate = float64(sum.Passed) / float64(done)
-	}
-	return sum, nil
+// CycleSummary delegates to the cycle service (bridge, MES-2).
+func (s *Store) CycleSummary(ctx context.Context) (sum Summary, err error) {
+	err = s.readTx(ctx, func(rc *reqctx.Context) error { sum, err = s.cycles.Summary(rc); return err })
+	return sum, err
 }
 
-// ListCycles returns a page of cycles matching f, in creation order.
-func (s *Store) ListCycles(ctx context.Context, f CycleFilter) (CyclePage, error) {
-	limit := f.Limit
-	if limit <= 0 {
-		limit = DefaultCycleLimit
-	}
-	limit = min(limit, MaxCycleLimit)
-	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.cycle_id, o.source_id, p.source_id, COALESCE(c.machine_id, ''), c.status,
-		       c.started_at, c.completed_at, c.duration_seconds, c.deviation_seconds, c.quantity::float8, c.failure
-		FROM cycle c
-		JOIN manufacturing_order o ON o.id = c.order_id
-		JOIN part p ON p.id = c.component_part_id
-		WHERE ($1 = '' OR c.status = $1)
-		  AND ($2 = '' OR c.machine_id = $2)
-		  AND ($3 = '' OR o.source_id = $3)
-		  AND ($4 = '' OR p.source_id = $4)
-		  AND ($5 = '' OR c.id > $5)
-		ORDER BY c.id
-		LIMIT $6`, f.Status, f.MachineID, f.JobID, f.ComponentID, f.Cursor, limit+1)
-	if err != nil {
-		return CyclePage{}, fmt.Errorf("list cycles: %w", err)
-	}
-	var ids []string
-	cycles, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Cycle, error) {
-		var c Cycle
-		var id string
-		var deviation int
-		err := r.Scan(&id, &c.CycleID, &c.JobID, &c.ComponentID, &c.MachineID, &c.Status,
-			&c.StartedAt, &c.CompletedAt, &c.DurationSeconds, &deviation, &c.Quantity, &c.Failure)
-		c.DeviationSeconds = &deviation
-		ids = append(ids, id)
-		return c, err
-	})
-	if err != nil {
-		return CyclePage{}, fmt.Errorf("list cycles: %w", err)
-	}
-	page := CyclePage{Cycles: cycles}
-	if len(cycles) > limit {
-		page.Cycles = cycles[:limit]
-		page.NextCursor = ids[limit-1]
-	}
-	if page.Cycles == nil {
-		page.Cycles = []Cycle{}
-	}
-	return page, nil
+// ListCycles delegates to the cycle service (bridge, MES-2).
+func (s *Store) ListCycles(ctx context.Context, f CycleFilter) (page CyclePage, err error) {
+	err = s.readTx(ctx, func(rc *reqctx.Context) error { page, err = s.cycles.List(rc, f); return err })
+	return page, err
 }
 
 // GetOrder returns the order for jobID with its event history and
