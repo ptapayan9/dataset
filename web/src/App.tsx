@@ -1,0 +1,94 @@
+import { useState } from 'react'
+import { fetchCycles, fetchFaults, fetchSummary } from './api'
+import { FailedCycles } from './components/FailedCycles'
+import { FaultSummary } from './components/FaultSummary'
+import { MachineTable } from './components/MachineTable'
+import { SummaryTiles } from './components/SummaryTiles'
+import { usePolling } from './usePolling'
+
+const POLL_MS = 5000
+const PAGE = 50
+const MAX_ROWS = 500 // service's max page size
+
+export default function App() {
+  const [machine, setMachine] = useState('')
+  const [job, setJob] = useState('')
+  const [limit, setLimit] = useState(PAGE)
+
+  const summary = usePolling(fetchSummary, POLL_MS, [])
+  const faults = usePolling(fetchFaults, POLL_MS, [])
+  const failed = usePolling(
+    (signal) => fetchCycles({ status: 'failed', machine_id: machine, job_id: job, limit }, signal),
+    POLL_MS,
+    [machine, job, limit],
+  )
+  const error = summary.error ?? faults.error ?? failed.error
+
+  const selectMachine = (m: string) => {
+    setMachine(m)
+    setLimit(PAGE)
+  }
+
+  return (
+    <main>
+      <header>
+        <h1>Cycle observability</h1>
+        <p className="muted">
+          Each component cycle is expected to take 5–15 minutes. Updates every {POLL_MS / 1000}s.
+        </p>
+      </header>
+      {error && <div className="banner">Service unreachable or erroring: {error}</div>}
+
+      {summary.data && <SummaryTiles summary={summary.data} />}
+
+      <section>
+        <h2>By machine</h2>
+        <p className="muted">Click a machine to filter the failed cycles.</p>
+        {summary.data && <MachineTable machines={summary.data.machines} selected={machine} onSelect={selectMachine} />}
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>Failed cycles</h2>
+          <div className="filters">
+            <label>
+              Machine
+              <select value={machine} onChange={(e) => selectMachine(e.target.value)}>
+                <option value="">all</option>
+                {summary.data?.machines.map((m) => (
+                  <option key={m.machine_id} value={m.machine_id}>
+                    {m.machine_id || '(none)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Job
+              <input
+                value={job}
+                placeholder="job_0124"
+                onChange={(e) => {
+                  setJob(e.target.value.trim())
+                  setLimit(PAGE)
+                }}
+              />
+            </label>
+          </div>
+        </div>
+        {failed.data && (
+          <FailedCycles
+            cycles={failed.data.cycles}
+            canLoadMore={failed.data.next_cursor !== '' && limit < MAX_ROWS}
+            onLoadMore={() => setLimit((l) => Math.min(l + PAGE, MAX_ROWS))}
+          />
+        )}
+      </section>
+
+      <section>
+        <h2>Ingest faults</h2>
+        <p className="muted">Bad PLC data the service caught. Nothing is dropped silently.</p>
+        {faults.data && <FaultSummary faults={faults.data} />}
+      </section>
+    </main>
+  )
+}
