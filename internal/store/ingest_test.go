@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -292,4 +293,23 @@ func hasFault(faults []plc.Fault, c plc.Code) bool {
 		}
 	}
 	return false
+}
+
+// Postgres rejects NUL and invalid UTF-8 in text/jsonb; a rejected line must
+// still be recordable or the whole batch fails with 503 on every retry.
+func TestRecordRejectedUnstorableInput(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	inputs := map[string][]byte{
+		"nul_escape":   []byte(`{"xid":"e1","note":"a\u0000b"}`),
+		"invalid_utf8": []byte("{\"xid\":\"e2\",\"note\":\"\xff\"}"),
+	}
+	for name, raw := range inputs {
+		if err := s.RecordRejected(ctx, "req", "evt_\x00"+strings.Repeat("x", 5000), plc.CodeMalformedJSON, "bad \x00 detail", raw); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if n := count(t, s, `SELECT count(*) FROM ingest_fault WHERE request_id = 'req'`); n != len(inputs) {
+		t.Fatalf("rows = %d", n)
+	}
 }

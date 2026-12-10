@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // EventType is a name from the event registry.
@@ -31,6 +33,13 @@ const (
 	TypeSensorGlitch     EventType = "sensor_glitch"
 	TypeMaterialLotScan  EventType = "material_lot_scan"
 )
+
+// MaxIDLength bounds every identifier a PLC sends; longer values can't be
+// indexed by Postgres and are rejected rather than failing the batch.
+const MaxIDLength = 128
+
+// nulEscape is a JSON-escaped NUL, which Postgres text and jsonb reject.
+var nulEscape = []byte(`\u0000`)
 
 // UnknownMachine replaces a null machine_id on event types that need one.
 const UnknownMachine = "unknown"
@@ -108,9 +117,15 @@ type rawEvent struct {
 // Parse decodes and validates one PLC line. A hard fault is returned as *Error;
 // soft faults found here are returned alongside the accepted event.
 func Parse(line []byte, reg Registry) (Event, []Fault, error) {
+	if !utf8.Valid(line) {
+		return Event{}, nil, &Error{Code: CodeMalformedJSON, Err: errors.New("invalid UTF-8")}
+	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, line); err != nil {
 		return Event{}, nil, &Error{Code: CodeMalformedJSON, Err: err}
+	}
+	if bytes.Contains(compact.Bytes(), nulEscape) {
+		return Event{}, nil, &Error{Code: CodeInvalidValue, Err: errors.New("NUL character in a string")}
 	}
 	var r rawEvent
 	if err := json.Unmarshal(compact.Bytes(), &r); err != nil {
@@ -175,6 +190,18 @@ func Parse(line []byte, reg Registry) (Event, []Fault, error) {
 		if e.CycleTimeSeconds, err = metaNumber(r.Metadata, "cycle_time_seconds"); err != nil {
 			return Event{}, nil, err
 		}
+	}
+
+	for _, id := range []struct{ field, v string }{
+		{"xid", e.XID}, {"job_id", e.JobID}, {"part_id", e.PartID}, {"customer_id", e.CustomerID},
+		{"actor_id", e.ActorID}, {"metadata.cycle_id", e.CycleID}, {"metadata.component_id", e.ComponentID},
+	} {
+		if len(id.v) > MaxIDLength {
+			return Event{}, nil, &Error{Code: CodeInvalidValue, Field: id.field, Err: fmt.Errorf("longer than %d bytes", MaxIDLength)}
+		}
+	}
+	if r.MachineID != nil && len(*r.MachineID) > MaxIDLength {
+		return Event{}, nil, &Error{Code: CodeInvalidValue, Field: "machine_id", Err: fmt.Errorf("longer than %d bytes", MaxIDLength)}
 	}
 
 	var faults []Fault

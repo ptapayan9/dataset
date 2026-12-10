@@ -9,6 +9,7 @@ const labels: Record<string, string> = {
   'MES-PLC-005': 'bad timestamp',
   'MES-PLC-006': 'unknown event type',
   'MES-PLC-008': 'duplicate conflict',
+  'MES-PLC-009': 'unstorable value (NUL or over-long id)',
   'MES-PLC-101': 'machine_id missing',
   'MES-PLC-102': 'part mismatch',
   'MES-PLC-103': 'customer mismatch',

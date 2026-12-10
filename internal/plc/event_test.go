@@ -73,6 +73,10 @@ func TestParse(t *testing.T) {
 		{name: "unknown_type", in: line(map[string]string{"event_type": `"cycle_paused"`}), wantCode: CodeUnknownEventType},
 		{name: "cycle_without_cycle_id", in: line(map[string]string{"metadata": `{"component_id":"c"}`}), wantCode: CodeMissingField, wantField: "metadata.cycle_id"},
 		{name: "cycle_without_component", in: line(map[string]string{"metadata": `{"cycle_id":"c"}`}), wantCode: CodeMissingField, wantField: "metadata.component_id"},
+		{name: "nul_in_string", in: line(map[string]string{"metadata": `{"cycle_id":"c","component_id":"p","note":"x\u0000y"}`}), wantCode: CodeInvalidValue},
+		{name: "invalid_utf8", in: append(line(map[string]string{"material": `"`}), []byte("\xff\"}")...), wantCode: CodeMalformedJSON},
+		{name: "xid_too_long", in: line(map[string]string{"xid": `"` + strings.Repeat("x", 200) + `"`}), wantCode: CodeInvalidValue, wantField: "xid"},
+		{name: "component_too_long", in: line(map[string]string{"metadata": `{"cycle_id":"c","component_id":"` + strings.Repeat("p", 200) + `"}`}), wantCode: CodeInvalidValue, wantField: "metadata.component_id"},
 		{name: "decimal_quantity", in: line(map[string]string{"quantity": `12.5`}), check: func(t *testing.T, e Event, _ []Fault) {
 			if e.Quantity != 12.5 {
 				t.Fatalf("quantity = %v", e.Quantity)

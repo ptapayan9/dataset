@@ -15,6 +15,7 @@ const (
 	CodeInvalidTimestamp  Code = "MES-PLC-005"
 	CodeUnknownEventType  Code = "MES-PLC-006"
 	CodeDuplicateConflict Code = "MES-PLC-008"
+	CodeInvalidValue      Code = "MES-PLC-009" // NUL characters or over-long identifiers Postgres can't store
 )
 
 // Soft faults: the line is accepted with a fallback and the fault is recorded.
