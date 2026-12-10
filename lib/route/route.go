@@ -4,6 +4,8 @@
 package route
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -18,6 +20,10 @@ import (
 )
 
 const requestIDHeader = "X-Request-ID"
+
+// statusClientClosedRequest marks requests the client abandoned (nginx's 499):
+// not a server failure, so it never counts toward the 5xx error rate.
+const statusClientClosedRequest = 499
 
 // TxMode says whether Wrap opens a transaction for the request.
 type TxMode int
@@ -119,13 +125,17 @@ func Wrap(rt Route, db *datastore.DB, log *slog.Logger) http.Handler {
 			out, err = rt.Handler(rc)
 		}
 
-		if err != nil {
+		switch {
+		case err != nil && errors.Is(err, context.Canceled) && r.Context().Err() != nil:
+			reqLog.InfoContext(rc, "request_canceled_by_client")
+			rec.WriteHeader(statusClientClosedRequest)
+		case err != nil:
 			code, msg := errorhandler.Classify(err)
 			if errorhandler.Status(code) >= http.StatusInternalServerError {
 				reqLog.ErrorContext(rc, "request_failed", slog.String("code", string(code)), slog.Any("error", err))
 			}
 			response.WriteError(rec, id, code, msg)
-		} else {
+		default:
 			response.WriteJSON(rec, status, out)
 		}
 

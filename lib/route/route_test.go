@@ -1,6 +1,7 @@
 package route_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -140,5 +141,25 @@ func TestMountRecordsRequests(t *testing.T) {
 	}
 	if rec.inFlight != 0 {
 		t.Fatalf("in-flight = %v after requests finished", rec.inFlight)
+	}
+}
+
+func TestClientCancelIsNotAServerError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	handler := func(rc *reqctx.Context) (any, error) {
+		cancel() // the client goes away mid-request
+		return nil, fmt.Errorf("query: %w", rc.Err())
+	}
+	rec := &fakeRecorder{}
+	mux := http.NewServeMux()
+	var logs strings.Builder
+	route.Mount(mux, nil, slog.New(slog.NewJSONHandler(&logs, nil)), rec, route.Routes{{Method: "GET", Pattern: "/v1/cycles", Handler: handler}})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/cycles", nil).WithContext(ctx))
+	if len(rec.statuses) != 1 || rec.statuses[0] != 499 {
+		t.Fatalf("recorded status %v, want 499 (client closed request)", rec.statuses)
+	}
+	if strings.Contains(logs.String(), `"level":"ERROR"`) {
+		t.Fatalf("client cancel logged as an error: %s", logs.String())
 	}
 }
