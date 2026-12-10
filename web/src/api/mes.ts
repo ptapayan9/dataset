@@ -18,6 +18,12 @@ export const ErrorhandlerCode = {
   CodeDuplicateConflict: 'MES-PLC-008',
   /** NUL characters or over-long identifiers Postgres can\'t store */
   CodeInvalidValue: 'MES-PLC-009',
+  /** part_id not in the part master data */
+  CodeUnknownPart: 'MES-PLC-010',
+  /** customer_id not in the customer master data */
+  CodeUnknownCustomer: 'MES-PLC-011',
+  /** metadata.component_id not in the part master data */
+  CodeUnknownComponent: 'MES-PLC-012',
   CodeMachineIDMissing: 'MES-PLC-101',
   CodePartMismatch: 'MES-PLC-102',
   CodeCustomerMismatch: 'MES-PLC-103',
@@ -126,6 +132,11 @@ export interface ModelEventTotals {
   duplicates: number;
   rejected: number;
   soft_faults: number;
+}
+
+export interface ModelFault {
+  code: ErrorhandlerCode;
+  detail: string;
 }
 
 export interface ModelFaultCount {
@@ -263,6 +274,28 @@ export interface ModelMachineSummary {
   passed: number;
 }
 
+export interface ModelMasterPart {
+  components: string[];
+  material: string;
+  part_id: string;
+}
+
+export interface ModelMasterData {
+  customers: string[];
+  parts: ModelMasterPart[];
+}
+
+export interface ModelMasterLoadResult {
+  components: number;
+  customers: number;
+  parts: number;
+}
+
+export interface ModelNamedCount {
+  count: number;
+  name: string;
+}
+
 export interface ModelOrderEvent {
   event_type: string;
   /** @nullable */
@@ -331,6 +364,15 @@ export interface ModelShopFloor {
   worst_presses: ModelMachineFailure[];
 }
 
+export interface ModelSpan {
+  duration_us: number;
+  error: string;
+  name: string;
+  start_us: number;
+  /** ok | error */
+  status: string;
+}
+
 export interface ModelStatus {
   status: string;
 }
@@ -343,6 +385,52 @@ export interface ModelSummary {
   /** passed / (passed + failed) */
   pass_rate: number;
   passed: number;
+  total: number;
+}
+
+export interface ModelTrace {
+  code: string;
+  component_id: string;
+  customer_id: string;
+  cycle_id: string;
+  duration_us: number;
+  event_type: string;
+  id: string;
+  job_id: string;
+  line: number;
+  machine_id: string;
+  message: string;
+  part_id: string;
+  payload: string;
+  request_id: string;
+  run_id: string;
+  soft_faults: ModelFault[];
+  spans: ModelSpan[];
+  started_at: string;
+  /** accepted | duplicate | rejected | error */
+  status: string;
+  xid: string;
+}
+
+export interface ModelTraceBucket {
+  accepted: number;
+  minute: string;
+  /** duplicates */
+  other: number;
+  /** rejected or error */
+  problems: number;
+}
+
+export interface ModelTracePage {
+  next_cursor: string;
+  traces: ModelTrace[];
+}
+
+export interface ModelTraceSummary {
+  by_code: ModelNamedCount[];
+  by_status: ModelNamedCount[];
+  runs: ModelNamedCount[];
+  timeline: ModelTraceBucket[];
   total: number;
 }
 
@@ -359,6 +447,38 @@ export type GetV1CyclesParams = {
   limit?: number;
   /** next_cursor from the previous page */
   cursor?: string;
+};
+
+export type GetV1TracesParams = {
+  /** accepted, duplicate, rejected or error */
+  status?: string;
+  /** error code, e.g. MES-PLC-010 */
+  code?: string;
+  /** job */
+  job_id?: string;
+  /** cycle */
+  cycle_id?: string;
+  /** part */
+  part_id?: string;
+  /** press */
+  machine_id?: string;
+  /** PLC event id */
+  xid?: string;
+  /** HTTP request id */
+  request_id?: string;
+  /** replay run id (X-Run-ID) */
+  run_id?: string;
+  /** free text: xid prefix, or exact job/part/cycle/press/request/run/code */
+  q?: string;
+  /** 1-500 (default 100) */
+  limit?: number;
+  /** next_cursor from the previous page */
+  cursor?: string;
+};
+
+export type GetV1TracesSummaryParams = {
+  /** window in minutes, 1-1440 (default 60) */
+  minutes?: number;
 };
 
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
@@ -937,6 +1057,60 @@ export const getV1FaultsSummary = async ( options?: RequestInit): Promise<getV1F
 
 
 
+export type postV1MasterResponse200 = {
+  data: ModelMasterLoadResult
+  status: 200
+}
+
+export type postV1MasterResponse400 = {
+  data: ModelErrorBody
+  status: 400
+}
+
+export type postV1MasterResponse503 = {
+  data: ModelErrorBody
+  status: 503
+}
+
+export type postV1MasterResponseSuccess = (postV1MasterResponse200) & {
+  headers: Headers;
+};
+export type postV1MasterResponseError = (postV1MasterResponse400 | postV1MasterResponse503) & {
+  headers: Headers;
+};
+
+export type postV1MasterResponse = (postV1MasterResponseSuccess | postV1MasterResponseError)
+
+export const getPostV1MasterUrl = () => {
+
+
+
+
+  return `/v1/master`
+}
+
+/**
+ * Idempotent upsert, e.g. from an ERP/PLM export. PLC events that refer to a customer, part or component not loaded here are rejected (MES-PLC-010/011/012).
+ * @summary Load master data (customers, parts and their components)
+ */
+export const postV1Master = async (modelMasterData: ModelMasterData, options?: RequestInit): Promise<postV1MasterResponse> => {
+
+  const res = await fetch(getPostV1MasterUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', modelMasterData, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postV1MasterResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postV1MasterResponse
+}
+
+
+
 export type getV1OrdersJobIdResponse200 = {
   data: ModelOrderView
   status: 200
@@ -1047,4 +1221,168 @@ export const postV1PlcEvents = async (postV1PlcEventsBody: string, options?: Req
 
   const data: postV1PlcEventsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as postV1PlcEventsResponse
+}
+
+
+
+export type getV1TracesResponse200 = {
+  data: ModelTracePage
+  status: 200
+}
+
+export type getV1TracesResponse400 = {
+  data: ModelErrorBody
+  status: 400
+}
+
+export type getV1TracesResponseSuccess = (getV1TracesResponse200) & {
+  headers: Headers;
+};
+export type getV1TracesResponseError = (getV1TracesResponse400) & {
+  headers: Headers;
+};
+
+export type getV1TracesResponse = (getV1TracesResponseSuccess | getV1TracesResponseError)
+
+export const getGetV1TracesUrl = (params?: GetV1TracesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/traces?${stringifiedParams}` : `/v1/traces`
+}
+
+/**
+ * @summary Search traces, newest first
+ */
+export const getV1Traces = async (params?: GetV1TracesParams, options?: RequestInit): Promise<getV1TracesResponse> => {
+
+  const res = await fetch(getGetV1TracesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1TracesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1TracesResponse
+}
+
+
+
+export type getV1TracesSummaryResponse200 = {
+  data: ModelTraceSummary
+  status: 200
+}
+
+export type getV1TracesSummaryResponse400 = {
+  data: ModelErrorBody
+  status: 400
+}
+
+export type getV1TracesSummaryResponseSuccess = (getV1TracesSummaryResponse200) & {
+  headers: Headers;
+};
+export type getV1TracesSummaryResponseError = (getV1TracesSummaryResponse400) & {
+  headers: Headers;
+};
+
+export type getV1TracesSummaryResponse = (getV1TracesSummaryResponseSuccess | getV1TracesSummaryResponseError)
+
+export const getGetV1TracesSummaryUrl = (params?: GetV1TracesSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/traces/summary?${stringifiedParams}` : `/v1/traces/summary`
+}
+
+/**
+ * @summary Trace counts by status, code and run, plus a per-minute timeline
+ */
+export const getV1TracesSummary = async (params?: GetV1TracesSummaryParams, options?: RequestInit): Promise<getV1TracesSummaryResponse> => {
+
+  const res = await fetch(getGetV1TracesSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1TracesSummaryResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1TracesSummaryResponse
+}
+
+
+
+export type getV1TracesIdResponse200 = {
+  data: ModelTrace
+  status: 200
+}
+
+export type getV1TracesIdResponse404 = {
+  data: ModelErrorBody
+  status: 404
+}
+
+export type getV1TracesIdResponseSuccess = (getV1TracesIdResponse200) & {
+  headers: Headers;
+};
+export type getV1TracesIdResponseError = (getV1TracesIdResponse404) & {
+  headers: Headers;
+};
+
+export type getV1TracesIdResponse = (getV1TracesIdResponseSuccess | getV1TracesIdResponseError)
+
+export const getGetV1TracesIdUrl = (id: string,) => {
+
+
+
+
+  return `/v1/traces/${id}`
+}
+
+/**
+ * @summary One trace with its spans, soft faults and raw payload
+ */
+export const getV1TracesId = async (id: string, options?: RequestInit): Promise<getV1TracesIdResponse> => {
+
+  const res = await fetch(getGetV1TracesIdUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1TracesIdResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1TracesIdResponse
 }

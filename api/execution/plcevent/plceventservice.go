@@ -177,7 +177,11 @@ func (s *service) ingestLine(rc *reqctx.Context, resp *model.IngestResponse, reg
 		resp.Accepted++
 		resp.SoftFaults += len(faults)
 		tb.Trace().SoftFaults = faults
-		s.finish(tb, traceAccepted, "", "")
+		code, msg := "", ""
+		if len(faults) > 0 { // accepted with a flag: findable by the flag's code
+			code, msg = string(faults[0].Code), faults[0].Detail
+		}
+		s.finish(tb, traceAccepted, code, msg)
 	}
 	return nil
 }

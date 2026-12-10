@@ -10,6 +10,9 @@ definitions:
     - MES-PLC-006
     - MES-PLC-008
     - MES-PLC-009
+    - MES-PLC-010
+    - MES-PLC-011
+    - MES-PLC-012
     - MES-PLC-101
     - MES-PLC-102
     - MES-PLC-103
@@ -23,6 +26,9 @@ definitions:
     type: string
     x-enum-comments:
       CodeInvalidValue: NUL characters or over-long identifiers Postgres can't store
+      CodeUnknownComponent: metadata.component_id not in the part master data
+      CodeUnknownCustomer: customer_id not in the customer master data
+      CodeUnknownPart: part_id not in the part master data
     x-enum-descriptions:
     - ""
     - ""
@@ -32,6 +38,9 @@ definitions:
     - ""
     - ""
     - NUL characters or over-long identifiers Postgres can't store
+    - part_id not in the part master data
+    - customer_id not in the customer master data
+    - metadata.component_id not in the part master data
     - ""
     - ""
     - ""
@@ -51,6 +60,9 @@ definitions:
     - CodeUnknownEventType
     - CodeDuplicateConflict
     - CodeInvalidValue
+    - CodeUnknownPart
+    - CodeUnknownCustomer
+    - CodeUnknownComponent
     - CodeMachineIDMissing
     - CodePartMismatch
     - CodeCustomerMismatch
@@ -264,6 +276,16 @@ definitions:
     - rejected
     - soft_faults
     type: object
+  model.Fault:
+    properties:
+      code:
+        $ref: '#/definitions/errorhandler.Code'
+      detail:
+        type: string
+    required:
+    - code
+    - detail
+    type: object
   model.FaultCount:
     properties:
       code:
@@ -457,6 +479,58 @@ definitions:
     - open
     - p95_seconds
     - passed
+    type: object
+  model.MasterData:
+    properties:
+      customers:
+        items:
+          type: string
+        type: array
+      parts:
+        items:
+          $ref: '#/definitions/model.MasterPart'
+        type: array
+    required:
+    - customers
+    - parts
+    type: object
+  model.MasterLoadResult:
+    properties:
+      components:
+        type: integer
+      customers:
+        type: integer
+      parts:
+        type: integer
+    required:
+    - components
+    - customers
+    - parts
+    type: object
+  model.MasterPart:
+    properties:
+      components:
+        items:
+          type: string
+        type: array
+      material:
+        type: string
+      part_id:
+        type: string
+    required:
+    - components
+    - material
+    - part_id
+    type: object
+  model.NamedCount:
+    properties:
+      count:
+        type: integer
+      name:
+        type: string
+    required:
+    - count
+    - name
     type: object
   model.OrderEvent:
     properties:
@@ -710,6 +784,26 @@ definitions:
     - top_reasons
     - worst_presses
     type: object
+  model.Span:
+    properties:
+      duration_us:
+        type: integer
+      error:
+        type: string
+      name:
+        type: string
+      start_us:
+        type: integer
+      status:
+        description: ok | error
+        type: string
+    required:
+    - duration_us
+    - error
+    - name
+    - start_us
+    - status
+    type: object
   model.StageLatency:
     properties:
       avg_us:
@@ -801,6 +895,132 @@ definitions:
     - changes
     - tool_id
     - total_seconds
+    type: object
+  model.Trace:
+    properties:
+      code:
+        type: string
+      component_id:
+        type: string
+      customer_id:
+        type: string
+      cycle_id:
+        type: string
+      duration_us:
+        type: integer
+      event_type:
+        type: string
+      id:
+        type: string
+      job_id:
+        type: string
+      line:
+        type: integer
+      machine_id:
+        type: string
+      message:
+        type: string
+      part_id:
+        type: string
+      payload:
+        type: string
+      request_id:
+        type: string
+      run_id:
+        type: string
+      soft_faults:
+        items:
+          $ref: '#/definitions/model.Fault'
+        type: array
+      spans:
+        items:
+          $ref: '#/definitions/model.Span'
+        type: array
+      started_at:
+        type: string
+      status:
+        description: accepted | duplicate | rejected | error
+        type: string
+      xid:
+        type: string
+    required:
+    - code
+    - component_id
+    - customer_id
+    - cycle_id
+    - duration_us
+    - event_type
+    - id
+    - job_id
+    - line
+    - machine_id
+    - message
+    - part_id
+    - payload
+    - request_id
+    - run_id
+    - soft_faults
+    - spans
+    - started_at
+    - status
+    - xid
+    type: object
+  model.TraceBucket:
+    properties:
+      accepted:
+        type: integer
+      minute:
+        type: string
+      other:
+        description: duplicates
+        type: integer
+      problems:
+        description: rejected or error
+        type: integer
+    required:
+    - accepted
+    - minute
+    - other
+    - problems
+    type: object
+  model.TracePage:
+    properties:
+      next_cursor:
+        type: string
+      traces:
+        items:
+          $ref: '#/definitions/model.Trace'
+        type: array
+    required:
+    - next_cursor
+    - traces
+    type: object
+  model.TraceSummary:
+    properties:
+      by_code:
+        items:
+          $ref: '#/definitions/model.NamedCount'
+        type: array
+      by_status:
+        items:
+          $ref: '#/definitions/model.NamedCount'
+        type: array
+      runs:
+        items:
+          $ref: '#/definitions/model.NamedCount'
+        type: array
+      timeline:
+        items:
+          $ref: '#/definitions/model.TraceBucket'
+        type: array
+      total:
+        type: integer
+    required:
+    - by_code
+    - by_status
+    - runs
+    - timeline
+    - total
     type: object
 info:
   contact: {}
@@ -1033,6 +1253,37 @@ paths:
       summary: Ingest fault counts by code
       tags:
       - quality
+  /v1/master:
+    post:
+      consumes:
+      - application/json
+      description: Idempotent upsert, e.g. from an ERP/PLM export. PLC events that
+        refer to a customer, part or component not loaded here are rejected (MES-PLC-010/011/012).
+      parameters:
+      - description: customers and parts
+        in: body
+        name: master
+        required: true
+        schema:
+          $ref: '#/definitions/model.MasterData'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.MasterLoadResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Load master data (customers, parts and their components)
+      tags:
+      - design
   /v1/orders/{job_id}:
     get:
       parameters:
@@ -1096,4 +1347,112 @@ paths:
       summary: Ingest PLC events
       tags:
       - execution
+  /v1/traces:
+    get:
+      parameters:
+      - description: accepted, duplicate, rejected or error
+        in: query
+        name: status
+        type: string
+      - description: error code, e.g. MES-PLC-010
+        in: query
+        name: code
+        type: string
+      - description: job
+        in: query
+        name: job_id
+        type: string
+      - description: cycle
+        in: query
+        name: cycle_id
+        type: string
+      - description: part
+        in: query
+        name: part_id
+        type: string
+      - description: press
+        in: query
+        name: machine_id
+        type: string
+      - description: PLC event id
+        in: query
+        name: xid
+        type: string
+      - description: HTTP request id
+        in: query
+        name: request_id
+        type: string
+      - description: replay run id (X-Run-ID)
+        in: query
+        name: run_id
+        type: string
+      - description: 'free text: xid prefix, or exact job/part/cycle/press/request/run/code'
+        in: query
+        name: q
+        type: string
+      - description: 1-500 (default 100)
+        in: query
+        name: limit
+        type: integer
+      - description: next_cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.TracePage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Search traces, newest first
+      tags:
+      - common
+  /v1/traces/{id}:
+    get:
+      parameters:
+      - description: trace id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.Trace'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: One trace with its spans, soft faults and raw payload
+      tags:
+      - common
+  /v1/traces/summary:
+    get:
+      parameters:
+      - description: window in minutes, 1-1440 (default 60)
+        in: query
+        name: minutes
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.TraceSummary'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Trace counts by status, code and run, plus a per-minute timeline
+      tags:
+      - common
 swagger: "2.0"

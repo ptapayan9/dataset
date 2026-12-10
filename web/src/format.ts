@@ -138,3 +138,32 @@ export function formatMicros(us: number): string {
   if (!us) return '—'
   return us >= 1000 ? `${(us / 1000).toFixed(1)} ms` : `${Math.round(us)} µs`
 }
+
+export interface SpanLike {
+  name: string
+  start_us: number
+  duration_us: number
+  status: string
+  error: string
+}
+
+const MIN_SPAN_PCT = 0.4
+
+/** Lays spans out on a 0–100% axis of the trace's duration (for a waterfall). */
+export function waterfall<T extends SpanLike>(spans: T[], totalUs: number): (T & { left: number; width: number })[] {
+  const total = Math.max(totalUs, 1, ...spans.map((s) => s.start_us + s.duration_us))
+  return spans.map((s) => ({
+    ...s,
+    left: (s.start_us / total) * 100,
+    width: Math.max((s.duration_us / total) * 100, MIN_SPAN_PCT),
+  }))
+}
+
+/** Indents a JSON payload; a line that isn't valid JSON is shown exactly as received. */
+export function prettyPayload(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2)
+  } catch {
+    return raw
+  }
+}

@@ -1,6 +1,13 @@
 // Thin wrappers over the generated client (src/api/mes.ts, from `make swagger`):
 // they turn non-2xx responses into errors for usePolling.
 import {
+  getV1Traces,
+  getV1TracesId,
+  getV1TracesSummary,
+  type GetV1TracesParams,
+  type ModelTrace,
+  type ModelTracePage,
+  type ModelTraceSummary,
   getV1BenchmarkLive,
   getV1BenchmarkRuns,
   postV1BenchmarkRuns,
@@ -78,5 +85,24 @@ export async function runBenchmark(params: ModelBenchmarkParams): Promise<ModelB
     const msg = (res.data as { message?: string }).message ?? `HTTP ${res.status}`
     throw new Error(msg)
   }
+  return res.data
+}
+
+export async function fetchTraces(params: GetV1TracesParams, signal?: AbortSignal): Promise<ModelTracePage> {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')) as GetV1TracesParams
+  const res = await getV1Traces(clean, { signal })
+  if (res.status !== 200) throw new Error(`/v1/traces: HTTP ${res.status}`)
+  return res.data
+}
+
+export async function fetchTraceSummary(minutes: number, signal?: AbortSignal): Promise<ModelTraceSummary> {
+  const res = await getV1TracesSummary({ minutes }, { signal })
+  if (res.status !== 200) throw new Error(`/v1/traces/summary: HTTP ${res.status}`)
+  return res.data
+}
+
+export async function fetchTrace(id: string, signal?: AbortSignal): Promise<ModelTrace> {
+  const res = await getV1TracesId(id, { signal })
+  if (res.status !== 200) throw new Error(`/v1/traces/${id}: HTTP ${res.status}`)
   return res.data
 }

@@ -127,16 +127,24 @@ go run ./cmd/plcsim send -type tool_ready -job job_demo
 go run ./cmd/plcsim send -dry-run -type cycle_start -job job_demo
 ```
 
-To simulate the whole floor, generate the dummy dataset and replay it. This sends 32,484
-events with every machine posting at the same time:
+To simulate the whole floor, generate the dummy dataset, load its master data, and replay it.
+This sends 32,484 events with every machine posting at the same time:
 
 ```sh
-go run ./cmd/gendata                                                  # writes data/plc_events_v2.jsonl
+go run ./cmd/gendata                                                  # writes data/plc_events_v2.jsonl, master_data.json, plc_faults.jsonl
+go run ./cmd/plcsim master                                            # load customers, parts, components (required first)
 go run ./cmd/plcsim replay -file data/plc_events_v2.jsonl             # as fast as it can (~20 s)
 go run ./cmd/plcsim replay -file data/plc_events_v2.jsonl -rate 1s    # slowed down to watch the page fill
 ```
 
-When the replay finishes, the page should show **12,949 cycles: 3,142 passed and 9,807
+Then replay the deliberate faults (unknown parts and customers, malformed JSON, conflicting
+duplicates, missing fields and so on) and look at them in the **Tracing** tab:
+
+```sh
+go run ./cmd/plcsim replay -file data/plc_faults.jsonl                # 45 lines: 33 rejected, 12 accepted (9 flagged)
+```
+
+When the production replay finishes, the page should show **12,949 cycles: 3,142 passed and 9,807
 failed**. The generator writes those expected totals to `data/plc_events_v2.expected.json`.
 `cmd/plcsim/README.md` lists every flag.
 
@@ -196,6 +204,31 @@ sum(rate(mes_http_requests_total{status="5xx"}[5m])) / sum(rate(mes_http_request
 | `GET /v1/analytics/shopfloor` | pass rate, p50/p95/p99 cycle time, where time is lost by phase, top delay reasons, presses with most failures, tools costing the most change time, top PLC alarms |
 | `GET /v1/analytics/jobs/{job_id}` | one job: cycle-time timeline, components, phase split, alarms, tool changes, presses |
 | `GET /v1/analytics/service` | events/s and requests/s (last minute), ingest and read latency, 5xx rate, line outcomes, uptime (works even when the database is down) |
+
+## Tracing
+
+The **Tracing** tab (`?view=tracing`) shows every PLC line's trip through ingest, for debugging:
+
+- **Search** by event id (prefix), job, part, cycle, press, request id, replay run or error code,
+  or click a facet: outcome (accepted / duplicate / rejected / error), error code (with a plain
+  description), or replay run (`plcsim replay` sends an `X-Run-ID`). A per-minute timeline shows
+  accepted, duplicate and problem lines.
+- **Open a trace** to see its outcome and message, its identity (job, part, press, cycle,
+  component, request and line, run) with links to every related trace, the **steps it took**
+  as a waterfall (`parse`, `store.transaction`, `lookup.customer`, `lookup.part`, `order.lock`,
+  `order.record_event`, `order.apply`, `cycle.record`, `fault.record_*`), each with its duration
+  and, in red, the step that failed and why, any soft faults, and the **payload exactly as
+  received**. `?view=tracing&trace=<id>` links straight to one trace.
+
+Traces are written to Postgres in the background in batches (`COPY`), so ingest doesn't wait on
+them; the newest `MES_TRACE_KEEP` (default 200,000) are kept. API: `GET /v1/traces`,
+`GET /v1/traces/{id}`, `GET /v1/traces/summary`.
+
+**Master data.** Customers, parts and components are master data (the `part` and `customer`
+tables), loaded with `POST /v1/master` (`plcsim master`, from an ERP/PLM export in real life). A
+PLC event naming an unknown part, customer or component is **rejected** (`MES-PLC-010`, `-011`,
+`-012`) and traced, so the root cause is one click away. A missing `machine_id` on a machine
+event is still accepted as `unknown` and flagged (`MES-PLC-101`).
 
 ## Software benchmark
 
@@ -259,6 +292,8 @@ PLC should send, and why, is in **[docs/plc-event-contract.md](docs/plc-event-co
 | GET | `/v1/faults/summary` | ingest fault counts by code |
 | GET | `/v1/analytics/shopfloor`, `/v1/analytics/jobs/{job_id}`, `/v1/analytics/service` | analytics (see Metrics and observability) |
 | GET | `/metrics` | Prometheus metrics |
+| POST | `/v1/master` | load master data (customers, parts with components) |
+| GET | `/v1/traces`, `/v1/traces/{id}`, `/v1/traces/summary` | ingest traces (see Tracing) |
 | GET | `/healthz`, `/readyz` | liveness, and database readiness |
 
 Every response carries an `X-Request-ID`, which also appears in the service's logs. Send a
@@ -278,6 +313,7 @@ Error codes:
 | `MES_DB_MAX_CONNS` | `20` |
 | `MES_MAX_BODY_BYTES` | `10485760` |
 | `MES_CYCLE_MIN` / `MES_CYCLE_MAX` | `5m` / `15m` |
+| `MES_TRACE_KEEP` | `200000` |
 
 ## Tests
 

@@ -3,6 +3,7 @@ import { fetchCycles, fetchFaults, fetchServiceMetrics, fetchShopFloor, fetchSum
 import { AnalyticsPanel } from './components/AnalyticsPanel'
 import { JobDrawer } from './components/JobDrawer'
 import { BenchmarkPage } from './components/BenchmarkPage'
+import { TracingPage } from './components/TracingPage'
 import { FailedCycles } from './components/FailedCycles'
 import { FaultSummary } from './components/FaultSummary'
 import { MachineTable } from './components/MachineTable'
@@ -26,19 +27,25 @@ export default function App() {
           <button type="button" role="tab" aria-selected={view === 'benchmark'} className={view === 'benchmark' ? 'tab tab-on' : 'tab'} onClick={() => setView('benchmark')}>
             Software Benchmark
           </button>
+          <button type="button" role="tab" aria-selected={view === 'tracing'} className={view === 'tracing' ? 'tab tab-on' : 'tab'} onClick={() => setView('tracing')}>
+            Tracing
+          </button>
         </div>
         <span className="live"><i className="dot" />Live</span>
       </nav>
-      {view === 'benchmark' ? <BenchmarkPage /> : <CycleObservability />}
+      {view === 'benchmark' ? <BenchmarkPage /> : view === 'tracing' ? <TracingPage /> : <CycleObservability />}
     </>
   )
 }
 
-type View = 'cycles' | 'benchmark'
+type View = 'cycles' | 'benchmark' | 'tracing'
 
 /** The open page lives in the URL (?view=benchmark). */
 function useViewParam(): [View, (v: View) => void] {
-  const read = (): View => (new URLSearchParams(window.location.search).get('view') === 'benchmark' ? 'benchmark' : 'cycles')
+  const read = (): View => {
+    const v = new URLSearchParams(window.location.search).get('view')
+    return v === 'benchmark' || v === 'tracing' ? v : 'cycles'
+  }
   const [view, setView] = useState<View>(read)
   useEffect(() => {
     const onPop = () => setView(read())
@@ -47,8 +54,8 @@ function useViewParam(): [View, (v: View) => void] {
   }, [])
   const write = useCallback((v: View) => {
     const url = new URL(window.location.href)
-    if (v === 'benchmark') url.searchParams.set('view', 'benchmark')
-    else url.searchParams.delete('view')
+    if (v === 'cycles') url.searchParams.delete('view')
+    else url.searchParams.set('view', v)
     url.searchParams.delete('job')
     window.history.pushState(null, '', url)
     setView(v)

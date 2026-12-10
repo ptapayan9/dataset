@@ -483,3 +483,15 @@ func TestIngestTracesEveryLine(t *testing.T) {
 		t.Errorf("unknown-part trace should show a failed lookup.part span: %+v", f.tr.traces[3].Spans)
 	}
 }
+
+func TestAcceptedTraceCarriesSoftFaultCode(t *testing.T) {
+	f := newIngest(t)
+	f.ingest(strings.Replace(evLine("soft1", "tool_ready", "job_1", 0, ""), `"machine_id":"press_01"`, `"machine_id":null`, 1))
+	if len(f.tr.traces) != 1 {
+		t.Fatalf("traces = %d", len(f.tr.traces))
+	}
+	tr := f.tr.traces[0]
+	if tr.Status != "accepted" || tr.Code != "MES-PLC-101" || len(tr.SoftFaults) != 1 || tr.Message == "" {
+		t.Fatalf("trace = %+v (want accepted, code of the soft fault, so it is findable by code)", tr)
+	}
+}
