@@ -22,10 +22,12 @@ definitions:
     - MES-REQ-003
     - MES-REQ-004
     - MES-REQ-005
+    - MES-REQ-006
     - MES-DB-001
     type: string
     x-enum-comments:
       CodeInvalidValue: NUL characters or over-long identifiers Postgres can't store
+      CodeUnauthorized: write without the ingest token
       CodeUnknownComponent: metadata.component_id not in the part master data
       CodeUnknownCustomer: customer_id not in the customer master data
       CodeUnknownPart: part_id not in the part master data
@@ -50,6 +52,7 @@ definitions:
     - ""
     - ""
     - ""
+    - write without the ingest token
     - ""
     x-enum-varnames:
     - CodeMalformedJSON
@@ -72,6 +75,7 @@ definitions:
     - CodeInvalidQuery
     - CodeNotFound
     - CodeConflict
+    - CodeUnauthorized
     - CodeDBUnavailable
   model.AlarmCount:
     properties:

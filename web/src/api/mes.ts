@@ -33,6 +33,8 @@ export const ErrorhandlerCode = {
   CodeInvalidQuery: 'MES-REQ-003',
   CodeNotFound: 'MES-REQ-004',
   CodeConflict: 'MES-REQ-005',
+  /** write without the ingest token */
+  CodeUnauthorized: 'MES-REQ-006',
   CodeDBUnavailable: 'MES-DB-001',
 } as const;
 

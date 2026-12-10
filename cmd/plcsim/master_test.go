@@ -64,3 +64,31 @@ func TestReplaySendsOneRunID(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenSentAsBearer(t *testing.T) {
+	var got []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Header.Get("Authorization"))
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"request_id":"r1","accepted":1,"duplicates":0,"soft_faults":0,"rejected":[]}`) // test server
+	}))
+	defer srv.Close()
+	args := []string{"send", "-url", srv.URL, "-token", "s3cret", "-type", "job_started", "-job", "job_1"}
+	if err := run(context.Background(), args, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MES_INGEST_TOKEN", "fromenv")
+	if err := run(context.Background(), append([]string{"send", "-url", srv.URL}, args[5:]...), io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MES_INGEST_TOKEN", "")
+	if err := run(context.Background(), append([]string{"send", "-url", srv.URL}, args[5:]...), io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Bearer s3cret", "Bearer fromenv", ""}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("Authorization headers = %q, want %q", got, want)
+	}
+}

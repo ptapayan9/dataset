@@ -12,7 +12,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.HTTPAddr != ":8080" || cfg.DatabaseURL != "postgres://mes:mes@localhost:5432/mes?sslmode=disable" ||
 		cfg.DBMaxConns != 20 || cfg.MaxBodyBytes != 10485760 ||
-		cfg.CycleMin != 5*time.Minute || cfg.CycleMax != 15*time.Minute || cfg.TraceKeep != 200000 {
+		cfg.CycleMin != 5*time.Minute || cfg.CycleMax != 15*time.Minute || cfg.TraceKeep != 200000 ||
+		cfg.IngestToken != "" || cfg.WebDir != "" {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
@@ -27,5 +28,16 @@ func TestLoadConfigInvalid(t *testing.T) {
 		if _, err := loadConfig(func(k string) string { return env[k] }); err == nil {
 			t.Errorf("env %v: expected error", env)
 		}
+	}
+}
+
+func TestLoadConfigDeployVars(t *testing.T) {
+	env := map[string]string{"MES_INGEST_TOKEN": "tok", "MES_WEB_DIR": "/app/web"}
+	cfg, err := loadConfig(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngestToken != "tok" || cfg.WebDir != "/app/web" {
+		t.Fatalf("cfg = %+v", cfg)
 	}
 }

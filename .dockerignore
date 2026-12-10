@@ -1,0 +1,11 @@
+.git
+.claude
+.superpowers
+**/node_modules
+web/dist
+data
+*.jsonl
+dataset.json
+infra
+docs
+**/.terraform

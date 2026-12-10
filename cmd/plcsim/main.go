@@ -87,6 +87,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 // globalFlags are accepted by every subcommand.
 type globalFlags struct {
 	url     string
+	token   string
 	timeout time.Duration
 	dryRun  bool
 }
@@ -96,6 +97,7 @@ func newFlagSet(name string, stderr io.Writer) (*flag.FlagSet, *globalFlags) {
 	fs.SetOutput(stderr)
 	g := &globalFlags{}
 	fs.StringVar(&g.url, "url", defaultURL, "ingest service base URL")
+	fs.StringVar(&g.token, "token", os.Getenv(tokenEnv), "ingest token, sent as a bearer token (default $"+tokenEnv+")")
 	fs.DurationVar(&g.timeout, "timeout", defaultTimeout, "per-request timeout")
 	fs.BoolVar(&g.dryRun, "dry-run", false, "print request bodies instead of sending them")
 	return fs, g

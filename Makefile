@@ -34,3 +34,19 @@ swagger-check: swagger
 # Create a new entity package: make scaffold DOMAIN=quality ENTITY=widget
 scaffold:
 	go run ./cmd/scaffold -domain $(DOMAIN) -entity $(ENTITY)
+
+.PHONY: image image-push
+
+# Image tag: the commit, plus -dirty for uncommitted changes (ECR tags are immutable).
+TAG ?= $(shell git rev-parse --short HEAD)$(shell git diff --quiet HEAD || echo -dirty)
+
+image:
+	docker buildx build --platform linux/amd64 -t mes:$(TAG) --load .
+
+# Build and push to the cluster's ECR repository; prints the tag for infra/app.
+image-push:
+	$(eval REPO := $(shell terraform -chdir=infra/cluster output -raw ecr_repository_url))
+	$(eval REGION := $(shell terraform -chdir=infra/cluster output -raw region))
+	aws ecr get-login-password --region $(REGION) | docker login --username AWS --password-stdin $(firstword $(subst /, ,$(REPO)))
+	docker buildx build --platform linux/amd64 -t $(REPO):$(TAG) --push .
+	@echo "image_tag = \"$(TAG)\""
