@@ -92,6 +92,13 @@ terraform -chdir=infra/app destroy        # first, so the load balancer is remov
 terraform -chdir=infra/cluster destroy
 ```
 
+## Why the app has its own node pool
+
+This cluster's control plane uses the intra subnets, which have no internet route. Auto Mode's
+built-in node pools launch nodes in the cluster's subnets, so a pod there cannot pull its image
+from ECR. `infra/app` adds a `NodeClass` and `NodePool` named `mes` that launch nodes in the
+private subnets (internet through the NAT gateway), and the service is pinned to that pool.
+
 ## What Auto Mode gives you
 
 Nodes are provisioned on demand, so you don't manage node groups. `Service type=LoadBalancer` and

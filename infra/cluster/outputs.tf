@@ -32,3 +32,12 @@ output "database_url" {
   value       = "postgres://${aws_db_instance.mes.username}:${random_password.db.result}@${aws_db_instance.mes.endpoint}/${aws_db_instance.mes.db_name}?sslmode=require"
   sensitive   = true
 }
+
+# Read by infra/app's NodeClass, which puts app nodes in the private subnets.
+output "node_iam_role_name" {
+  value = module.eks.node_iam_role_name
+}
+
+output "cluster_primary_security_group_id" {
+  value = module.eks.cluster_primary_security_group_id
+}

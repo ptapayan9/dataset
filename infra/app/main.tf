@@ -39,6 +39,48 @@ resource "kubernetes_secret_v1" "mes" {
   }
 }
 
+# Auto Mode's built-in node pools launch nodes in the cluster's subnets, which
+# here are the intra subnets (control plane only, no internet route), so a node
+# there cannot pull from ECR. This NodeClass puts the app's nodes in the private
+# subnets instead, which reach the internet through the NAT gateway.
+resource "kubernetes_manifest" "node_class" {
+  manifest = {
+    apiVersion = "eks.amazonaws.com/v1"
+    kind       = "NodeClass"
+    metadata   = { name = local.name }
+    spec = {
+      role                       = local.cluster.node_iam_role_name
+      subnetSelectorTerms        = [{ tags = { "kubernetes.io/role/internal-elb" = "1" } }]
+      securityGroupSelectorTerms = [{ id = local.cluster.cluster_primary_security_group_id }]
+    }
+  }
+}
+
+resource "kubernetes_manifest" "node_pool" {
+  manifest = {
+    apiVersion = "karpenter.sh/v1"
+    kind       = "NodePool"
+    metadata   = { name = local.name }
+    spec = {
+      template = {
+        spec = {
+          nodeClassRef = {
+            group = "eks.amazonaws.com"
+            kind  = "NodeClass"
+            name  = kubernetes_manifest.node_class.manifest.metadata.name
+          }
+          requirements = [
+            { key = "kubernetes.io/arch", operator = "In", values = ["amd64"] },
+            { key = "karpenter.sh/capacity-type", operator = "In", values = ["on-demand"] },
+            { key = "eks.amazonaws.com/instance-category", operator = "In", values = ["c", "m", "t"] },
+          ]
+        }
+      }
+      limits = { cpu = "8" }
+    }
+  }
+}
+
 resource "kubernetes_deployment_v1" "mes" {
   metadata {
     name      = local.name
@@ -59,7 +101,7 @@ resource "kubernetes_deployment_v1" "mes" {
         labels = local.labels
       }
       spec {
-        node_selector = { "kubernetes.io/arch" = "amd64" }
+        node_selector = { "karpenter.sh/nodepool" = kubernetes_manifest.node_pool.manifest.metadata.name }
 
         container {
           name  = local.name
