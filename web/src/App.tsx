@@ -30,12 +30,18 @@ export default function App() {
   }
 
   return (
+    <>
+    <nav className="topbar">
+      <span className="brand">MES</span>
+      <span className="live">
+        <i className={error ? 'dot dot-off' : 'dot'} />
+        {error ? 'Offline' : `Live · every ${POLL_MS / 1000}s`}
+      </span>
+    </nav>
     <main>
-      <header>
+      <header className="hero">
         <h1>Cycle observability</h1>
-        <p className="muted">
-          Each component cycle is expected to take 5–15 minutes. Updates every {POLL_MS / 1000}s.
-        </p>
+        <p className="lede">Every component cycle is expected to take 5–15 minutes.</p>
       </header>
       {error && <div className="banner">Service unreachable or erroring: {error}</div>}
 
@@ -90,5 +96,6 @@ export default function App() {
         {faults.data && <FaultSummary faults={faults.data} />}
       </section>
     </main>
+    </>
   )
 }
