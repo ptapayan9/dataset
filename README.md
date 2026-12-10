@@ -304,7 +304,8 @@ valid XID in that header to choose it yourself.
 Error codes:
 - `MES-PLC-0xx`: the line was rejected.
 - `MES-PLC-1xx`: the line was accepted with a fallback.
-- `MES-REQ-*` and `MES-DB-*`: the whole request failed.
+- `MES-REQ-*` and `MES-DB-*`: the whole request failed. `MES-REQ-006` (401) means a write was sent
+  without the ingest token.
 
 ## Configuration
 
@@ -316,6 +317,14 @@ Error codes:
 | `MES_MAX_BODY_BYTES` | `10485760` |
 | `MES_CYCLE_MIN` / `MES_CYCLE_MAX` | `5m` / `15m` |
 | `MES_TRACE_KEEP` | `200000` |
+| `MES_INGEST_TOKEN` | unset: writes are open. Set it, and every write needs `Authorization: Bearer <token>` (401 `MES-REQ-006` otherwise); reads stay public. |
+| `MES_WEB_DIR` | unset. Set it to the built page (`web/dist`) to serve it at `/`, as the Docker image does. |
+
+## Deploy to AWS
+
+`infra/` has Terraform for an EKS cluster, Postgres (RDS) and the service behind a public load
+balancer, plus a `Dockerfile` for the image (`make image-push`). The mock PLC on your laptop then
+sends to the public URL with the ingest token. Step-by-step: [infra/README.md](infra/README.md).
 
 ## Tests
 

@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars.
+state_bucket = "CHANGE-ME-tf-state"
+image_tag    = "CHANGE-ME" # printed by `make image-push`
+
+# Optional: only these addresses can reach the service at all.
+# allowed_cidrs = ["203.0.113.10/32"]
