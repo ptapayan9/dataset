@@ -11,6 +11,7 @@ import (
 	"github.com/rs/xid"
 
 	"github.com/ptapayan9/dataset/internal/plc"
+	"github.com/ptapayan9/dataset/lib/reqctx"
 )
 
 // cycleTimeTolerance is how far the timestamp-derived duration may differ from
@@ -21,9 +22,7 @@ const cycleTimeTolerance = 1.0 // seconds
 // re-evaluates its status once both halves are present. Either half may arrive
 // first. The upsert row-locks the cycle, so the two halves apply one at a time.
 func (s *Store) upsertCycle(ctx context.Context, tx pgx.Tx, orderID string, parentPartID *string, e plc.Event, createdBy string) ([]plc.Fault, error) {
-	componentID, err := findOrCreate(ctx, tx,
-		`INSERT INTO part (id, source_id, partnumber, material, created_by, parent_part_id) VALUES ($1, $2, $2, NULLIF($4, ''), $3, $5) ON CONFLICT (source_id) DO NOTHING`,
-		`SELECT id FROM part WHERE source_id = $1`, e.ComponentID, createdBy, e.Material, parentPartID)
+	componentID, err := s.parts.FindOrCreate(reqctx.New(ctx, "", nil, nil).WithTx(tx), e.ComponentID, e.Material, parentPartID, createdBy)
 	if err != nil {
 		return nil, fmt.Errorf("component: %w", err)
 	}

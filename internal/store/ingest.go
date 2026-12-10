@@ -14,6 +14,7 @@ import (
 	"github.com/rs/xid"
 
 	"github.com/ptapayan9/dataset/internal/plc"
+	"github.com/ptapayan9/dataset/lib/reqctx"
 )
 
 type lockedOrder struct {
@@ -28,7 +29,7 @@ type lockedOrder struct {
 // one at a time; lines for different jobs never block each other.
 // A same-xid line with a different payload returns *plc.Error CodeDuplicateConflict.
 func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, faults []plc.Fault) (LineResult, error) {
-	eventID, ok := s.eventIDs[e.Type]
+	eventID, ok := s.events.ID(e.Type)
 	if !ok {
 		return LineResult{}, fmt.Errorf("ingest %s: event type %s not in registry", e.XID, e.Type)
 	}
@@ -45,20 +46,18 @@ func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, f
 
 	// Lock order is always customer → part → actor → order, so concurrent
 	// transactions cannot deadlock on these rows.
-	customerID, err := findOrCreate(ctx, tx, `INSERT INTO customer (id, source_id, name, created_by) VALUES ($1, $2, $2, $3) ON CONFLICT (source_id) DO NOTHING`,
-		`SELECT id FROM customer WHERE source_id = $1`, e.CustomerID, createdBy)
+	rc := reqctx.New(ctx, requestID, nil, nil).WithTx(tx)
+	customerID, err := s.customers.FindOrCreate(rc, e.CustomerID, createdBy)
 	if err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: customer: %w", e.XID, err)
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
-	partID, err := findOrCreate(ctx, tx, `INSERT INTO part (id, source_id, partnumber, material, created_by) VALUES ($1, $2, $2, NULLIF($4, ''), $3) ON CONFLICT (source_id) DO NOTHING`,
-		`SELECT id FROM part WHERE source_id = $1`, e.PartID, createdBy, e.Material)
+	partID, err := s.parts.FindOrCreate(rc, e.PartID, e.Material, nil, createdBy)
 	if err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: part: %w", e.XID, err)
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
-	actorID, err := findOrCreate(ctx, tx, `INSERT INTO actor (id, source_id, username, created_by) VALUES ($1, $2, $2, $3) ON CONFLICT (source_id) DO NOTHING`,
-		`SELECT id FROM actor WHERE source_id = $1`, e.ActorID, createdBySystem)
+	actorID, err := s.actors.FindOrCreate(rc, e.ActorID, createdBySystem)
 	if err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: actor: %w", e.XID, err)
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
 
 	order, err := lockOrder(ctx, tx, e.JobID, customerID, partID, createdBy)
@@ -129,24 +128,6 @@ func (s *Store) handleDuplicate(ctx context.Context, tx pgx.Tx, requestID string
 		return LineResult{}, err
 	}
 	return LineResult{}, &plc.Error{Code: plc.CodeDuplicateConflict, Field: "xid"}
-}
-
-// findOrCreate inserts a row keyed by source_id if missing and returns its id.
-// Returns nil for an empty source id. Never takes a row lock, so many
-// transactions can reference the same customer/part concurrently.
-func findOrCreate(ctx context.Context, tx pgx.Tx, insertSQL, selectSQL, sourceID, createdBy string, extra ...any) (*string, error) {
-	if sourceID == "" {
-		return nil, nil
-	}
-	args := append([]any{xid.New().String(), sourceID, createdBy}, extra...)
-	if _, err := tx.Exec(ctx, insertSQL, args...); err != nil {
-		return nil, err
-	}
-	var id string
-	if err := tx.QueryRow(ctx, selectSQL, sourceID).Scan(&id); err != nil {
-		return nil, err
-	}
-	return &id, nil
 }
 
 // lockOrder returns the order row for jobID, creating a placeholder if this is
