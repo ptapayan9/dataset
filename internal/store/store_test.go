@@ -7,16 +7,9 @@ import (
 	"github.com/ptapayan9/dataset/internal/plc"
 )
 
-func TestOpenMigratesAndSeeds(t *testing.T) {
+func TestNewLoadsRegistry(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-
-	// Opening again must be idempotent.
-	again, err := Open(ctx, s.dsn, 2, testWindow)
-	if err != nil {
-		t.Fatalf("second Open: %v", err)
-	}
-	again.Close()
 
 	reg, err := s.Registry(ctx)
 	if err != nil {

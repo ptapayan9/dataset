@@ -44,12 +44,7 @@ curl -sf "$BASE_URL/readyz" >/dev/null || { cat "$BIN/server.log"; fail "server 
 
 echo "==> reset tables"
 docker compose exec -T postgres psql -q -U mes -d mes -c \
-  "TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer, actor CASCADE" >/dev/null
-# Restart so the seeded admin actor is back.
-kill "$SERVER_PID"; wait "$SERVER_PID" 2>/dev/null || true
-"$BIN/server" >>"$BIN/server.log" 2>&1 &
-SERVER_PID=$!
-for _ in $(seq 1 50); do curl -sf "$BASE_URL/readyz" >/dev/null && break; sleep 0.2; done
+  "TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer CASCADE; DELETE FROM actor WHERE source_id <> 'admin'" >/dev/null
 
 lines=$(jq .lines "$EXPECTED")
 dups=$(jq .duplicate_lines "$EXPECTED")

@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE actor (
     id         text PRIMARY KEY,
     source_id  text NOT NULL UNIQUE,
