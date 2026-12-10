@@ -26,6 +26,10 @@ const (
 	TypeMaterialLotScan  EventType = "material_lot_scan"
 )
 
+// MaxIDLength bounds every identifier a PLC sends; longer values can't be
+// indexed by Postgres and are rejected (or truncated when stored as evidence).
+const MaxIDLength = 128
+
 // UnknownMachine replaces a null machine_id on event types that need one.
 const UnknownMachine = "unknown"
 

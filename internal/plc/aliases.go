@@ -44,6 +44,7 @@ const (
 	CyclePassed                = model.CyclePassed
 	CycleFailed                = model.CycleFailed
 	UnknownMachine             = model.UnknownMachine
+	MaxIDLength                = model.MaxIDLength
 	CodeMalformedJSON          = errorhandler.CodeMalformedJSON
 	CodeMissingField           = errorhandler.CodeMissingField
 	CodeInvalidType            = errorhandler.CodeInvalidType

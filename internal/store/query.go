@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/ptapayan9/dataset/lib/reqctx"
 )
 
 // Cycle list paging limits.
@@ -150,16 +151,5 @@ func (s *Store) GetOrder(ctx context.Context, jobID string) (OrderView, error) {
 
 // FaultSummary counts ingest faults by code.
 func (s *Store) FaultSummary(ctx context.Context) ([]FaultCount, error) {
-	rows, err := s.pool.Query(ctx, `SELECT code, count(*) FROM ingest_fault GROUP BY code ORDER BY code`)
-	if err != nil {
-		return nil, fmt.Errorf("fault summary: %w", err)
-	}
-	counts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[FaultCount])
-	if err != nil {
-		return nil, fmt.Errorf("fault summary: %w", err)
-	}
-	if counts == nil {
-		counts = []FaultCount{}
-	}
-	return counts, nil
+	return s.faults.Summary(reqctx.New(ctx, "", nil, nil))
 }

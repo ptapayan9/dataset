@@ -1,16 +1,12 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/xid"
 
 	"github.com/ptapayan9/dataset/internal/plc"
@@ -94,7 +90,7 @@ func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, f
 		faults = append(faults, cycleFaults...)
 	}
 	for _, f := range faults {
-		if err := insertFault(ctx, tx, requestID, e.XID, f.Code, f.Detail, nil); err != nil {
+		if err := s.faults.Record(rc, requestID, e.XID, f.Code, f.Detail, nil); err != nil {
 			return LineResult{}, fmt.Errorf("ingest %s: record fault: %w", e.XID, err)
 		}
 	}
@@ -107,7 +103,7 @@ func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, f
 // RecordRejected stores a hard-faulted line. raw is kept as JSON when valid,
 // otherwise wrapped as {"raw": "<text>"} so even malformed input is evidence.
 func (s *Store) RecordRejected(ctx context.Context, requestID, sourceID string, code plc.Code, detail string, raw []byte) error {
-	if err := insertFault(ctx, s.pool, requestID, sourceID, code, detail, raw); err != nil {
+	if err := s.faults.Record(reqctx.New(ctx, requestID, nil, nil), requestID, sourceID, code, detail, raw); err != nil {
 		return fmt.Errorf("record rejected: %w", err)
 	}
 	return nil
@@ -202,38 +198,4 @@ func orderMetadata(e plc.Event) ([]byte, error) {
 		meta["facility"] = e.Customer.Facility
 	}
 	return json.Marshal(meta)
-}
-
-type execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-// insertFault records a fault. Rejected input is evidence, so it is made
-// storable rather than refused: Postgres text/jsonb reject NUL and invalid
-// UTF-8, and a fault that can't be written would fail the whole batch.
-func insertFault(ctx context.Context, db execer, requestID, sourceID string, code plc.Code, detail string, raw []byte) error {
-	var payload []byte
-	if raw != nil {
-		if json.Valid(raw) && utf8.Valid(raw) && !bytes.Contains(raw, []byte(`\u0000`)) {
-			payload = raw
-		} else {
-			wrapped, err := json.Marshal(map[string]string{"raw": storable(strings.ReplaceAll(string(raw), `\u0000`, ""))})
-			if err != nil {
-				return err
-			}
-			payload = wrapped
-		}
-	}
-	sourceID = storable(sourceID)
-	if len(sourceID) > plc.MaxIDLength {
-		sourceID = strings.ToValidUTF8(sourceID[:plc.MaxIDLength], "")
-	}
-	_, err := db.Exec(ctx, `INSERT INTO ingest_fault (id, request_id, source_id, code, detail, payload) VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6)`,
-		xid.New().String(), requestID, sourceID, string(code), storable(detail), payload)
-	return err
-}
-
-// storable strips NUL bytes and replaces invalid UTF-8 so Postgres accepts the text.
-func storable(s string) string {
-	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "\uFFFD")
 }

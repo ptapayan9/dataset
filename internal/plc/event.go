@@ -12,10 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-// MaxIDLength bounds every identifier a PLC sends; longer values can't be
-// indexed by Postgres and are rejected rather than failing the batch.
-const MaxIDLength = 128
-
 // nulEscape is a JSON-escaped NUL, which Postgres text and jsonb reject.
 var nulEscape = []byte(`\u0000`)
 

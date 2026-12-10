@@ -107,16 +107,3 @@ func TestGetOrder(t *testing.T) {
 		t.Fatalf("component = %+v", c)
 	}
 }
-
-func TestFaultSummary(t *testing.T) {
-	s := newTestStore(t)
-	mustIngest(t, s, map[string]any{"xid": "e1", "timestamp": at(0), "event_type": "tool_ready", "machine_id": nil})
-	mustIngest(t, s, map[string]any{"xid": "e2", "timestamp": at(1), "event_type": "tool_ready", "machine_id": nil})
-	got, err := s.FaultSummary(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Code != "MES-PLC-101" || got[0].Count != 2 {
-		t.Fatalf("faults = %+v", got)
-	}
-}

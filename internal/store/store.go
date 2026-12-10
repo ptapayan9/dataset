@@ -10,6 +10,7 @@ import (
 	"github.com/ptapayan9/dataset/api/design/customer"
 	"github.com/ptapayan9/dataset/api/design/event"
 	"github.com/ptapayan9/dataset/api/design/part"
+	"github.com/ptapayan9/dataset/api/quality/fault"
 	"github.com/ptapayan9/dataset/db"
 	"github.com/ptapayan9/dataset/internal/plc"
 	"github.com/ptapayan9/dataset/lib/datastore"
@@ -28,6 +29,7 @@ type Store struct {
 	customers customer.Service
 	parts     part.Service
 	actors    actor.Service
+	faults    fault.Service
 }
 
 // Open connects, applies pending migrations (db module) and loads the registry.
@@ -57,7 +59,8 @@ func New(ctx context.Context, d *datastore.DB, w plc.Window) (*Store, error) {
 		return nil, err
 	}
 	return &Store{pool: d.Pool, window: w, events: events,
-		customers: customer.NewService(), parts: part.NewService(), actors: actor.NewService()}, nil
+		customers: customer.NewService(), parts: part.NewService(), actors: actor.NewService(),
+		faults: fault.NewService(d)}, nil
 }
 
 // Close releases the connection pool.
