@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/ptapayan9/dataset/api/common/benchmark"
 	"github.com/ptapayan9/dataset/api/common/health"
 	"github.com/ptapayan9/dataset/api/design/actor"
 	"github.com/ptapayan9/dataset/api/design/customer"
@@ -140,6 +141,10 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics)
 	orders := order.NewService()
 	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
 	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m)
+	target, err := benchTarget(ctx, cfg)
+	if err != nil {
+		return routes.Deps{}, err
+	}
 	return routes.Deps{
 		Health:    health.NewHandler(health.NewService(ds)),
 		PLCEvent:  plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
@@ -147,6 +152,44 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics)
 		Cycle:     cycle.NewHandler(cycles),
 		Fault:     fault.NewHandler(faults),
 		Analytics: analytics.NewHandler(analytics.NewService(m)),
+		Benchmark: benchmark.NewHandler(benchmark.NewService(ds, m, target)),
 		// scaffold:deps-wire
+	}, nil
+}
+
+// benchSchema is where capacity tests write; it is emptied before every run.
+const benchSchema = "mes_bench"
+
+// benchTarget wires a second, isolated ingest stack on the scratch schema for
+// capacity tests. It records no metrics and logs nothing, so a test run never
+// pollutes the live numbers or the logs.
+func benchTarget(ctx context.Context, cfg Config) (benchmark.Target, error) {
+	scratch, err := datastore.OpenSchema(ctx, cfg.DatabaseURL, benchSchema, cfg.DBMaxConns)
+	if err != nil {
+		return benchmark.Target{}, err
+	}
+	sqlDB := scratch.SQL()
+	err = db.Up(ctx, sqlDB)
+	sqlDB.Close()
+	if err != nil {
+		return benchmark.Target{}, fmt.Errorf("bench schema: %w", err)
+	}
+	events, err := event.NewService(ctx, scratch)
+	if err != nil {
+		return benchmark.Target{}, err
+	}
+	parts := part.NewService()
+	ingest := plcevent.NewService(scratch, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
+		cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax}), fault.NewService(scratch), nil)
+	mux := http.NewServeMux()
+	route.Mount(mux, scratch, slog.New(slog.DiscardHandler), nil, plcevent.NewHandler(ingest, cfg.MaxBodyBytes).Routes())
+	reg := events.Registry()
+	return benchmark.Target{
+		Handler: mux,
+		Reset:   func(ctx context.Context) error { return benchmark.ResetScratch(ctx, scratch) },
+		Parse: func(line []byte) error {
+			_, _, err := plcevent.Parse(line, reg)
+			return err
+		},
 	}, nil
 }

@@ -37,6 +37,7 @@ const (
 	CodeUnsupportedContentType Code = "MES-REQ-002"
 	CodeInvalidQuery           Code = "MES-REQ-003"
 	CodeNotFound               Code = "MES-REQ-004"
+	CodeConflict               Code = "MES-REQ-005"
 	CodeDBUnavailable          Code = "MES-DB-001"
 )
 
@@ -79,6 +80,8 @@ func Status(code Code) int {
 		return http.StatusUnsupportedMediaType
 	case CodeNotFound:
 		return http.StatusNotFound
+	case CodeConflict:
+		return http.StatusConflict
 	case CodeDBUnavailable:
 		return http.StatusServiceUnavailable
 	}

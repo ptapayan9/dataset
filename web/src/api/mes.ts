@@ -26,6 +26,7 @@ export const ErrorhandlerCode = {
   CodeUnsupportedContentType: 'MES-REQ-002',
   CodeInvalidQuery: 'MES-REQ-003',
   CodeNotFound: 'MES-REQ-004',
+  CodeConflict: 'MES-REQ-005',
   CodeDBUnavailable: 'MES-DB-001',
 } as const;
 
@@ -33,6 +34,38 @@ export interface ModelAlarmCount {
   code: string;
   count: number;
   message: string;
+}
+
+export interface ModelBenchmarkParams {
+  batch_size: number;
+  concurrency: number;
+  lines: number;
+}
+
+export interface ModelLatency {
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface ModelBenchmarkRun {
+  accepted: number;
+  batch_size: number;
+  bytes_sent: number;
+  concurrency: number;
+  duration_seconds: number;
+  /** failed HTTP requests */
+  errors: number;
+  id: string;
+  /** per batch request */
+  latency_ms: ModelLatency;
+  lines: number;
+  lines_per_second: number;
+  mb_per_second: number;
+  parse_us_per_line: number;
+  rejected: number;
+  requests: number;
+  started_at: string;
 }
 
 export interface ModelComponentSummary {
@@ -100,6 +133,13 @@ export interface ModelFaultCount {
   count: number;
 }
 
+export interface ModelIOTotals {
+  bytes_in: number;
+  bytes_out: number;
+  lines: number;
+  requests: number;
+}
+
 export interface ModelRejectedLine {
   code: ErrorhandlerCode;
   line: number;
@@ -112,12 +152,6 @@ export interface ModelIngestResponse {
   rejected: ModelRejectedLine[];
   request_id: string;
   soft_faults: number;
-}
-
-export interface ModelLatency {
-  p50: number;
-  p95: number;
-  p99: number;
 }
 
 export interface ModelPhaseTotal {
@@ -152,6 +186,64 @@ export interface ModelJobAnalytics {
   timeline: ModelCyclePoint[];
   tool_changes: ModelToolDelay[];
   top_alarms: ModelAlarmCount[];
+}
+
+export interface ModelPoolStats {
+  acquire_count: number;
+  /** total time spent waiting */
+  acquire_wait_ms: number;
+  acquired_conns: number;
+  /** acquires that had to wait for a connection */
+  empty_acquire_count: number;
+  idle_conns: number;
+  max_conns: number;
+  total_conns: number;
+}
+
+export interface ModelRouteLatency {
+  avg_ms: number;
+  bytes_in: number;
+  bytes_out: number;
+  /** 5xx */
+  errors: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  requests: number;
+  route: string;
+}
+
+export interface ModelRuntimeStats {
+  goroutines: number;
+  heap_mb: number;
+  last_gc_pause_ms: number;
+  num_gc: number;
+}
+
+export interface ModelStageLatency {
+  avg_us: number;
+  count: number;
+  p50_us: number;
+  p95_us: number;
+  p99_us: number;
+  stage: string;
+}
+
+export interface ModelThroughput {
+  bytes_in_per_second: number;
+  bytes_out_per_second: number;
+  lines_per_second: number;
+  requests_per_second: number;
+}
+
+export interface ModelLiveMetrics {
+  db: ModelPoolStats;
+  routes: ModelRouteLatency[];
+  runtime: ModelRuntimeStats;
+  stages: ModelStageLatency[];
+  throughput: ModelThroughput;
+  totals: ModelIOTotals;
+  uptime_seconds: number;
 }
 
 export interface ModelMachineFailure {
@@ -288,6 +380,12 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+const jsonRequestOptions = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof getHeaders>[number]) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
 
 export type getHealthzResponse200 = {
   data: ModelStatus
@@ -526,6 +624,153 @@ export const getV1AnalyticsShopfloor = async ( options?: RequestInit): Promise<g
 
   const data: getV1AnalyticsShopfloorResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getV1AnalyticsShopfloorResponse
+}
+
+
+
+export type getV1BenchmarkLiveResponse200 = {
+  data: ModelLiveMetrics
+  status: 200
+}
+
+export type getV1BenchmarkLiveResponseSuccess = (getV1BenchmarkLiveResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getV1BenchmarkLiveResponse = (getV1BenchmarkLiveResponseSuccess)
+
+export const getGetV1BenchmarkLiveUrl = () => {
+
+
+
+
+  return `/v1/benchmark/live`
+}
+
+/**
+ * @summary Live software metrics: throughput, I/O, per-line parse/store time, per-endpoint latency, DB pool, runtime
+ */
+export const getV1BenchmarkLive = async ( options?: RequestInit): Promise<getV1BenchmarkLiveResponse> => {
+
+  const res = await fetch(getGetV1BenchmarkLiveUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1BenchmarkLiveResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1BenchmarkLiveResponse
+}
+
+
+
+export type getV1BenchmarkRunsResponse200 = {
+  data: ModelBenchmarkRun[]
+  status: 200
+}
+
+export type getV1BenchmarkRunsResponse503 = {
+  data: ModelErrorBody
+  status: 503
+}
+
+export type getV1BenchmarkRunsResponseSuccess = (getV1BenchmarkRunsResponse200) & {
+  headers: Headers;
+};
+export type getV1BenchmarkRunsResponseError = (getV1BenchmarkRunsResponse503) & {
+  headers: Headers;
+};
+
+export type getV1BenchmarkRunsResponse = (getV1BenchmarkRunsResponseSuccess | getV1BenchmarkRunsResponseError)
+
+export const getGetV1BenchmarkRunsUrl = () => {
+
+
+
+
+  return `/v1/benchmark/runs`
+}
+
+/**
+ * @summary Recent capacity-test results, newest first
+ */
+export const getV1BenchmarkRuns = async ( options?: RequestInit): Promise<getV1BenchmarkRunsResponse> => {
+
+  const res = await fetch(getGetV1BenchmarkRunsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1BenchmarkRunsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1BenchmarkRunsResponse
+}
+
+
+
+export type postV1BenchmarkRunsResponse201 = {
+  data: ModelBenchmarkRun
+  status: 201
+}
+
+export type postV1BenchmarkRunsResponse400 = {
+  data: ModelErrorBody
+  status: 400
+}
+
+export type postV1BenchmarkRunsResponse409 = {
+  data: ModelErrorBody
+  status: 409
+}
+
+export type postV1BenchmarkRunsResponseSuccess = (postV1BenchmarkRunsResponse201) & {
+  headers: Headers;
+};
+export type postV1BenchmarkRunsResponseError = (postV1BenchmarkRunsResponse400 | postV1BenchmarkRunsResponse409) & {
+  headers: Headers;
+};
+
+export type postV1BenchmarkRunsResponse = (postV1BenchmarkRunsResponseSuccess | postV1BenchmarkRunsResponseError)
+
+export const getPostV1BenchmarkRunsUrl = () => {
+
+
+
+
+  return `/v1/benchmark/runs`
+}
+
+/**
+ * Sends synthetic PLC batches over HTTP to an ingest stack on a scratch schema (real data is untouched) and reports throughput and latency. One run at a time.
+ * @summary Run a capacity test
+ */
+export const postV1BenchmarkRuns = async (modelBenchmarkParams?: ModelBenchmarkParams, options?: RequestInit): Promise<postV1BenchmarkRunsResponse> => {
+
+  const res = await fetch(getPostV1BenchmarkRunsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', modelBenchmarkParams, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postV1BenchmarkRunsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postV1BenchmarkRunsResponse
 }
 
 
@@ -793,9 +1038,7 @@ export const postV1PlcEvents = async (postV1PlcEventsBody: string, options?: Req
   const res = await fetch(getPostV1PlcEventsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(postV1PlcEventsBody)
+    ...jsonRequestOptions('POST', postV1PlcEventsBody, options?.headers)
   }
 )
 

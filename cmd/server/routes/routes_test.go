@@ -74,7 +74,7 @@ func TestEveryRoutesPackageRegistered(t *testing.T) {
 }
 
 // noDBRoutes are read routes that deliberately need no database.
-var noDBRoutes = map[string]bool{"/v1/analytics/service": true}
+var noDBRoutes = map[string]bool{"/v1/analytics/service": true, "/v1/benchmark/live": true}
 
 func TestIngestRouteHasNoRequestTx(t *testing.T) {
 	found := false

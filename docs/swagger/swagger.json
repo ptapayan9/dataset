@@ -136,6 +136,96 @@
                 }
             }
         },
+        "/v1/benchmark/live": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Live software metrics: throughput, I/O, per-line parse/store time, per-endpoint latency, DB pool, runtime",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.LiveMetrics"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/benchmark/runs": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Recent capacity-test results, newest first",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/model.BenchmarkRun"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Sends synthetic PLC batches over HTTP to an ingest stack on a scratch schema (real data is untouched) and reports throughput and latency. One run at a time.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Run a capacity test",
+                "parameters": [
+                    {
+                        "description": "lines (100–50000, default 10000), concurrency (1–64, default 8), batch_size (1–1000, default 100)",
+                        "name": "params",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/model.BenchmarkParams"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/model.BenchmarkRun"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/cycles": {
             "get": {
                 "produces": [
@@ -372,6 +462,7 @@
                 "MES-REQ-002",
                 "MES-REQ-003",
                 "MES-REQ-004",
+                "MES-REQ-005",
                 "MES-DB-001"
             ],
             "x-enum-comments": {
@@ -386,6 +477,7 @@
                 "",
                 "",
                 "NUL characters or over-long identifiers Postgres can't store",
+                "",
                 "",
                 "",
                 "",
@@ -413,6 +505,7 @@
                 "CodeUnsupportedContentType",
                 "CodeInvalidQuery",
                 "CodeNotFound",
+                "CodeConflict",
                 "CodeDBUnavailable"
             ]
         },
@@ -431,6 +524,98 @@
                     "type": "integer"
                 },
                 "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.BenchmarkParams": {
+            "type": "object",
+            "required": [
+                "batch_size",
+                "concurrency",
+                "lines"
+            ],
+            "properties": {
+                "batch_size": {
+                    "type": "integer"
+                },
+                "concurrency": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.BenchmarkRun": {
+            "type": "object",
+            "required": [
+                "accepted",
+                "batch_size",
+                "bytes_sent",
+                "concurrency",
+                "duration_seconds",
+                "errors",
+                "id",
+                "latency_ms",
+                "lines",
+                "lines_per_second",
+                "mb_per_second",
+                "parse_us_per_line",
+                "rejected",
+                "requests",
+                "started_at"
+            ],
+            "properties": {
+                "accepted": {
+                    "type": "integer"
+                },
+                "batch_size": {
+                    "type": "integer"
+                },
+                "bytes_sent": {
+                    "type": "integer"
+                },
+                "concurrency": {
+                    "type": "integer"
+                },
+                "duration_seconds": {
+                    "type": "number"
+                },
+                "errors": {
+                    "description": "failed HTTP requests",
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latency_ms": {
+                    "description": "per batch request",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.Latency"
+                        }
+                    ]
+                },
+                "lines": {
+                    "type": "integer"
+                },
+                "lines_per_second": {
+                    "type": "number"
+                },
+                "mb_per_second": {
+                    "type": "number"
+                },
+                "parse_us_per_line": {
+                    "type": "number"
+                },
+                "rejected": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "started_at": {
                     "type": "string"
                 }
             }
@@ -625,6 +810,29 @@
                 }
             }
         },
+        "model.IOTotals": {
+            "type": "object",
+            "required": [
+                "bytes_in",
+                "bytes_out",
+                "lines",
+                "requests"
+            ],
+            "properties": {
+                "bytes_in": {
+                    "type": "integer"
+                },
+                "bytes_out": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
         "model.IngestResponse": {
             "type": "object",
             "required": [
@@ -758,6 +966,47 @@
                     "type": "number"
                 },
                 "p99": {
+                    "type": "number"
+                }
+            }
+        },
+        "model.LiveMetrics": {
+            "type": "object",
+            "required": [
+                "db",
+                "routes",
+                "runtime",
+                "stages",
+                "throughput",
+                "totals",
+                "uptime_seconds"
+            ],
+            "properties": {
+                "db": {
+                    "$ref": "#/definitions/model.PoolStats"
+                },
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.RouteLatency"
+                    }
+                },
+                "runtime": {
+                    "$ref": "#/definitions/model.RuntimeStats"
+                },
+                "stages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.StageLatency"
+                    }
+                },
+                "throughput": {
+                    "$ref": "#/definitions/model.Throughput"
+                },
+                "totals": {
+                    "$ref": "#/definitions/model.IOTotals"
+                },
+                "uptime_seconds": {
                     "type": "number"
                 }
             }
@@ -933,6 +1182,43 @@
                 }
             }
         },
+        "model.PoolStats": {
+            "type": "object",
+            "required": [
+                "acquire_count",
+                "acquire_wait_ms",
+                "acquired_conns",
+                "empty_acquire_count",
+                "idle_conns",
+                "max_conns",
+                "total_conns"
+            ],
+            "properties": {
+                "acquire_count": {
+                    "type": "integer"
+                },
+                "acquire_wait_ms": {
+                    "description": "total time spent waiting",
+                    "type": "number"
+                },
+                "acquired_conns": {
+                    "type": "integer"
+                },
+                "empty_acquire_count": {
+                    "description": "acquires that had to wait for a connection",
+                    "type": "integer"
+                },
+                "idle_conns": {
+                    "type": "integer"
+                },
+                "max_conns": {
+                    "type": "integer"
+                },
+                "total_conns": {
+                    "type": "integer"
+                }
+            }
+        },
         "model.ReasonCount": {
             "type": "object",
             "required": [
@@ -967,6 +1253,73 @@
                 },
                 "xid": {
                     "type": "string"
+                }
+            }
+        },
+        "model.RouteLatency": {
+            "type": "object",
+            "required": [
+                "avg_ms",
+                "bytes_in",
+                "bytes_out",
+                "errors",
+                "p50_ms",
+                "p95_ms",
+                "p99_ms",
+                "requests",
+                "route"
+            ],
+            "properties": {
+                "avg_ms": {
+                    "type": "number"
+                },
+                "bytes_in": {
+                    "type": "integer"
+                },
+                "bytes_out": {
+                    "type": "integer"
+                },
+                "errors": {
+                    "description": "5xx",
+                    "type": "integer"
+                },
+                "p50_ms": {
+                    "type": "number"
+                },
+                "p95_ms": {
+                    "type": "number"
+                },
+                "p99_ms": {
+                    "type": "number"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "route": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.RuntimeStats": {
+            "type": "object",
+            "required": [
+                "goroutines",
+                "heap_mb",
+                "last_gc_pause_ms",
+                "num_gc"
+            ],
+            "properties": {
+                "goroutines": {
+                    "type": "integer"
+                },
+                "heap_mb": {
+                    "type": "number"
+                },
+                "last_gc_pause_ms": {
+                    "type": "number"
+                },
+                "num_gc": {
+                    "type": "integer"
                 }
             }
         },
@@ -1069,6 +1422,37 @@
                 }
             }
         },
+        "model.StageLatency": {
+            "type": "object",
+            "required": [
+                "avg_us",
+                "count",
+                "p50_us",
+                "p95_us",
+                "p99_us",
+                "stage"
+            ],
+            "properties": {
+                "avg_us": {
+                    "type": "number"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "p50_us": {
+                    "type": "number"
+                },
+                "p95_us": {
+                    "type": "number"
+                },
+                "p99_us": {
+                    "type": "number"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
         "model.Status": {
             "type": "object",
             "required": [
@@ -1116,6 +1500,29 @@
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "model.Throughput": {
+            "type": "object",
+            "required": [
+                "bytes_in_per_second",
+                "bytes_out_per_second",
+                "lines_per_second",
+                "requests_per_second"
+            ],
+            "properties": {
+                "bytes_in_per_second": {
+                    "type": "number"
+                },
+                "bytes_out_per_second": {
+                    "type": "number"
+                },
+                "lines_per_second": {
+                    "type": "number"
+                },
+                "requests_per_second": {
+                    "type": "number"
                 }
             }
         },
