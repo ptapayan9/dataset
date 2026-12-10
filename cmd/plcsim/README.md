@@ -1,8 +1,10 @@
 # plcsim
 
 Simulates PLCs posting events to the ingest service (`POST /v1/plc/events`).
-Every command takes `-url` (default `http://localhost:8080`), `-timeout` (default `10s`)
-and `-dry-run` (print the request body to stdout instead of sending it).
+Every command takes `-url` (default `http://localhost:8080`), `-timeout` (default `10s`),
+`-token` (default `$MES_INGEST_TOKEN`; sent as `Authorization: Bearer <token>`, needed when the
+service has a token set, as the AWS deployment does) and `-dry-run` (print the request body to
+stdout instead of sending it).
 
 ```sh
 go build -o bin/plcsim ./cmd/plcsim   # or: go run ./cmd/plcsim <command> ...

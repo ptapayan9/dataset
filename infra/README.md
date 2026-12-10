@@ -1,12 +1,26 @@
 # Infrastructure
 
-Terraform for the app's AWS base: a VPC, an EKS cluster in Auto Mode, and an ECR repository.
+Terraform that runs the MES service on AWS with a public URL, so the mock PLC on your laptop can
+send to it.
 
 ```
 infra/
 ├── bootstrap/   # one-time: S3 bucket for Terraform state (local state)
-└── cluster/     # VPC + EKS (Auto Mode) + ECR (remote state in S3)
+├── cluster/     # VPC + EKS (Auto Mode) + ECR + Postgres (RDS)
+└── app/         # the service on the cluster, behind an internet-facing load balancer
 ```
+
+```
+laptop: plcsim ──HTTP + bearer token──▶ ALB ──▶ mes pod (EKS) ──▶ Postgres (RDS, private)
+browser ─────────────────────────────▶ ALB ──▶ the page and read API (public)
+```
+
+The page and every read are public. Writes (PLC events, master data, benchmark runs) need the
+ingest token, so nobody else can post data. The URL is plain HTTP on the load balancer's
+hostname: fine for a demo, but add a domain and an ACM certificate before sending real data.
+
+Running everything costs roughly $4–5 a day (EKS control plane, NAT gateway, load balancer,
+a small RDS instance and the node). Step 6 tears it all down.
 
 ## Prerequisites
 
@@ -39,6 +53,51 @@ The first apply takes about 15 minutes.
 $(terraform output -raw configure_kubectl)
 kubectl get nodes   # empty until a workload is scheduled; Auto Mode adds nodes on demand
 ```
+
+## 4. Push the image
+
+```sh
+make image-push            # from the repo root; prints image_tag = "<tag>"
+```
+
+## 5. Deploy the service
+
+```sh
+cd infra/app
+cp backend.hcl.example backend.hcl            # same bucket, key app/dev/terraform.tfstate
+cp terraform.tfvars.example terraform.tfvars  # state_bucket and image_tag from step 4
+terraform init -backend-config=backend.hcl
+terraform apply
+terraform output url                          # the page; the load balancer takes ~2 minutes
+```
+
+Point the mock PLC on your laptop at it:
+
+```sh
+export MES_INGEST_TOKEN=$(terraform -chdir=infra/app output -raw ingest_token)
+URL=$(terraform -chdir=infra/app output -raw url)
+go run ./cmd/plcsim master -url $URL
+go run ./cmd/plcsim replay -url $URL -file data/plc_events_v2.jsonl
+```
+
+`plcsim` reads `MES_INGEST_TOKEN` itself (or pass `-token`). Without it, writes get
+`401 MES-REQ-006`.
+
+To ship a new version, run `make image-push` again, then `terraform apply -var image_tag=<tag>`.
+
+## 6. Tear down
+
+```sh
+terraform -chdir=infra/app destroy        # first, so the load balancer is removed
+terraform -chdir=infra/cluster destroy
+```
+
+## Why the app has its own node pool
+
+This cluster's control plane uses the intra subnets, which have no internet route. Auto Mode's
+built-in node pools launch nodes in the cluster's subnets, so a pod there cannot pull its image
+from ECR. `infra/app` adds a `NodeClass` and `NodePool` named `mes` that launch nodes in the
+private subnets (internet through the NAT gateway), and the service is pinned to that pool.
 
 ## What Auto Mode gives you
 

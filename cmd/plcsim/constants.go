@@ -7,6 +7,7 @@ const (
 	eventsPath        = "/v1/plc/events"
 	masterPath        = "/v1/master"
 	runIDHeader       = "X-Run-ID"
+	tokenEnv          = "MES_INGEST_TOKEN" // same variable the server reads
 	contentTypeJSON   = "application/json"
 	contentTypeNDJSON = "application/x-ndjson"
 )

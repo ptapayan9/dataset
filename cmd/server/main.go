@@ -101,10 +101,16 @@ func run(log *slog.Logger) error {
 	mux := http.NewServeMux()
 	route.Mount(mux, ds, log, m, routes.All(routes.Registered(deps))...)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(m.Registry, promhttp.HandlerOpts{}))
+	if cfg.WebDir != "" {
+		mux.Handle("GET /", http.FileServer(http.Dir(cfg.WebDir)))
+	}
+	if cfg.IngestToken == "" {
+		log.Warn("ingest_token_unset", slog.String("detail", "writes are open; set MES_INGEST_TOKEN before exposing the service"))
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
+		Handler:           route.RequireToken(cfg.IngestToken, mux),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

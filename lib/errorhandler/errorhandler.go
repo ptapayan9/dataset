@@ -41,6 +41,7 @@ const (
 	CodeInvalidQuery           Code = "MES-REQ-003"
 	CodeNotFound               Code = "MES-REQ-004"
 	CodeConflict               Code = "MES-REQ-005"
+	CodeUnauthorized           Code = "MES-REQ-006" // write without the ingest token
 	CodeDBUnavailable          Code = "MES-DB-001"
 )
 
@@ -85,6 +86,8 @@ func Status(code Code) int {
 		return http.StatusNotFound
 	case CodeConflict:
 		return http.StatusConflict
+	case CodeUnauthorized:
+		return http.StatusUnauthorized
 	case CodeDBUnavailable:
 		return http.StatusServiceUnavailable
 	}

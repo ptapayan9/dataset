@@ -15,6 +15,7 @@ import (
 type client struct {
 	http     *http.Client
 	endpoint string
+	token    string
 	dryRun   bool
 
 	mu    sync.Mutex // serialises dry-run output from concurrent lanes
@@ -26,6 +27,7 @@ func newClient(g globalFlags, out io.Writer) *client {
 	return &client{
 		http:     &http.Client{Timeout: g.timeout},
 		endpoint: strings.TrimRight(g.url, "/") + eventsPath,
+		token:    g.token,
 		dryRun:   g.dryRun,
 		out:      out,
 	}
@@ -50,6 +52,9 @@ func (c *client) post(ctx context.Context, contentType string, body []byte) ([]b
 	req.Header.Set("Content-Type", contentType)
 	if c.runID != "" {
 		req.Header.Set(runIDHeader, c.runID)
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
 	resp, err := c.http.Do(req)

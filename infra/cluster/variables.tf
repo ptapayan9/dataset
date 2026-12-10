@@ -36,3 +36,33 @@ variable "single_nat_gateway" {
   type        = bool
   default     = true
 }
+
+variable "db_engine_version" {
+  description = "Postgres major version for RDS (matches docker-compose)."
+  type        = string
+  default     = "16"
+}
+
+variable "db_instance_class" {
+  description = "RDS instance size. db.t4g.micro is enough for a demo; size up for real traffic."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "db_allocated_storage_gb" {
+  description = "RDS storage in GiB."
+  type        = number
+  default     = 20
+}
+
+variable "db_multi_az" {
+  description = "Standby in a second AZ. Set true for prod."
+  type        = bool
+  default     = false
+}
+
+variable "db_deletion_protection" {
+  description = "Block deleting the database and take a final snapshot on destroy. Set true for prod."
+  type        = bool
+  default     = false
+}

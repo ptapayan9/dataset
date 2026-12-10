@@ -16,6 +16,11 @@ type Config struct {
 	CycleMin     time.Duration
 	CycleMax     time.Duration
 	TraceKeep    int64 // newest traces kept; older ones are pruned
+	// IngestToken, when set, is required as "Authorization: Bearer <token>" on
+	// every write. Empty (local dev) leaves writes open.
+	IngestToken string
+	// WebDir, when set, is the built web page served at /.
+	WebDir string
 }
 
 // Dev defaults match docker-compose.yml, so the server runs with no setup.
@@ -35,6 +40,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		HTTPAddr:    orDefault(getenv("MES_HTTP_ADDR"), defaultHTTPAddr),
 		DatabaseURL: orDefault(getenv("MES_DATABASE_URL"), defaultDatabaseURL),
+		IngestToken: getenv("MES_INGEST_TOKEN"),
+		WebDir:      getenv("MES_WEB_DIR"),
 	}
 	maxConns, err := intVar(getenv, "MES_DB_MAX_CONNS", defaultDBMaxConns)
 	if err != nil {

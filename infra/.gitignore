@@ -5,3 +5,4 @@
 !*.tfvars.example
 backend.hcl
 crash.log
+tfplan
