@@ -23,6 +23,7 @@
   --pad: clamp(24px, 3.2vw, 64px);
 }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0; background: #fff; color: var(--body);
@@ -168,12 +169,91 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px var(--pad); border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 
 @media (max-width: 1000px) {
-  .nav { display: none; }
-  .top { grid-template-columns: 1fr auto; }
+  .top { grid-template-columns: 1fr auto; row-gap: 14px; padding-bottom: 12px; }
+  /* Nav becomes a swipeable row under the wordmark instead of disappearing. */
+  .nav { grid-column: 1 / -1; grid-row: 2; gap: 24px; overflow-x: auto; white-space: nowrap;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); }
+  .nav::-webkit-scrollbar { display: none; }
   .features, .features.three, .stats, .grid { grid-template-columns: 1fr 1fr; }
+  /* Two columns: the divider goes on the second item of each row only. */
+  .features .feature:nth-child(n), .stats .stat:nth-child(n), .arch-notes div:nth-child(n) { padding-left: 0; border-left: none; }
+  .features .feature:nth-child(2n), .stats .stat:nth-child(2n), .arch-notes div:nth-child(2n) { padding-left: 24px; border-left: 1px solid var(--line); }
+  .features .feature { padding-right: 24px; }
   .split, .split.flip { grid-template-columns: 1fr; }
+  .split.flip .shot { order: 2; }
   .split .text { position: static; }
   .tile.dark { grid-column: span 2; }
+}
+
+/* Phones. Everything here is one column, sized for a thumb. */
+@media (max-width: 640px) {
+  :root { --pad: 20px; }
+  body { font-size: 15px; }
+  .top { padding-top: 14px; }
+  .mark { font-size: 17px; }
+  .pill { padding: 8px 12px; font-size: 13px; }
+  .nav { font-size: 14px; gap: 20px; }
+
+  section { padding: 48px var(--pad) 28px; }
+  section:first-of-type { padding-top: 20px; }
+  h2 { font-size: 34px; line-height: 1.04; margin-top: 12px; }
+  h3 { font-size: 22px; }
+  .lede { font-size: 16px; margin-top: 18px; }
+  .eyebrow { font-size: 12px; }
+
+  /* Screenshots run edge to edge for the most width. */
+  .shot { margin: 28px calc(var(--pad) * -1) 0; }
+  .shot img { border-radius: 0; border-left: none; border-right: none; }
+  .shot figcaption { padding: 0 var(--pad); font-size: 13px; }
+  .split { margin-top: 40px; gap: 24px; }
+
+  .features, .features.three, .features.four, .arch-notes, .grid { grid-template-columns: minmax(0, 1fr); }
+  .features .feature:nth-child(n), .arch-notes div:nth-child(n) { padding: 18px 0; border-left: none; }
+  .arch-notes div:nth-child(n) { border-bottom: 1px solid var(--line); }
+  .features { margin-top: 28px; }
+  .stats { margin-top: 28px; }
+  .stat { padding: 20px 0 18px; }
+  .stats .stat:nth-child(2n) { padding-left: 16px; }
+  .stat .n { font-size: 32px; }
+  .stat .l { font-size: 13px; }
+
+  /* Label above text instead of a skinny right-hand column. */
+  .list li { grid-template-columns: 1fr; gap: 2px; padding: 12px 0; }
+
+  table { font-size: 14px; }
+  td, th { padding-right: 12px; }
+  td:last-child, th:last-child { padding-right: 0; }
+
+  /* Architecture: stacked boxes joined by downward arrows. */
+  .arch { margin-top: 28px; gap: 0; }
+  .svc { padding: 20px; }
+  .layer { grid-template-columns: 1fr; gap: 2px; }
+  .side { grid-template-columns: 1fr; }
+  .link { flex-direction: row; justify-content: center; align-items: center; gap: 10px; padding: 10px 0; text-align: left; }
+  .link .line { width: 1px; height: 30px; order: -1; }
+  .link .line::after { right: -4px; top: auto; bottom: -1px; border: 4.5px solid transparent; border-top: 7px solid var(--ink); border-bottom: 0; }
+  .link.back .line::after { left: -4px; right: auto; top: -1px; bottom: auto; border: 4.5px solid transparent; border-bottom: 7px solid var(--ink); border-top: 0; }
+  .link code, .link span { font-size: 12px; }
+
+  /* Code samples keep their shape and scroll sideways inside the card. */
+  .ingest { gap: 16px; margin-top: 28px; }
+  .codecard, .rules { padding: 18px; }
+  .codecard pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    font-size: 11.5px; margin: 0 -18px; padding: 0 18px; }
+
+  .steps { grid-template-columns: 1fr; margin-top: 36px; }
+  .step:nth-child(n) { padding: 18px 0; }
+  .step { display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; row-gap: 6px; align-items: start; }
+  .step .no { grid-row: 1 / span 3; font-size: 24px; }
+  .step .fail { margin-top: 0; padding-top: 0; }
+  .step .span { justify-self: start; }
+
+  .tile { min-height: 0; padding: 22px; }
+  .tile.dark { grid-column: auto; }
+  .tile, .tile.dark { min-width: 0; }
+  .tile.dark pre { white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 12px; margin: 0 -22px; padding: 0 22px; }
+
+  footer { flex-direction: column; gap: 6px; padding: 28px var(--pad); }
 }
 </style>
 </head>
