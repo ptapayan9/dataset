@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"github.com/ptapayan9/dataset/api/common/benchmark"
 	"github.com/ptapayan9/dataset/api/common/health"
 	"github.com/ptapayan9/dataset/api/execution/order"
 	"github.com/ptapayan9/dataset/api/execution/plcevent"
@@ -20,6 +21,7 @@ type Deps struct {
 	Cycle     *cycle.Handler
 	Fault     *fault.Handler
 	Analytics *analytics.Handler
+	Benchmark *benchmark.Handler
 	// scaffold:deps
 }
 
@@ -38,6 +40,7 @@ func Registered(d Deps) []Entry {
 		{d.Cycle.Routes(), "github.com/ptapayan9/dataset/api/quality/cycle"},
 		{d.Fault.Routes(), "github.com/ptapayan9/dataset/api/quality/fault"},
 		{d.Analytics.Routes(), "github.com/ptapayan9/dataset/api/quality/analytics"},
+		{d.Benchmark.Routes(), "github.com/ptapayan9/dataset/api/common/benchmark"},
 		// scaffold:register
 	}
 }

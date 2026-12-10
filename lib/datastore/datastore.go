@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +34,29 @@ func Open(ctx context.Context, dsn string, maxConns int32) (*DB, error) {
 		return nil, fmt.Errorf("datastore: ping: %w", err)
 	}
 	return &DB{Pool: pool}, nil
+}
+
+// OpenSchema creates schema if needed and opens a pool whose search_path is it,
+// so the same migrations and queries run against an isolated copy of the tables.
+func OpenSchema(ctx context.Context, dsn, schema string, maxConns int32) (*DB, error) {
+	admin, err := Open(ctx, dsn, 1)
+	if err != nil {
+		return nil, err
+	}
+	_, err = admin.Pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize())
+	admin.Close()
+	if err != nil {
+		return nil, fmt.Errorf("datastore: create schema %s: %w", schema, err)
+	}
+	return Open(ctx, withSearchPath(dsn, schema), maxConns)
+}
+
+func withSearchPath(dsn, schema string) string {
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep + "search_path=" + url.QueryEscape(schema)
 }
 
 // Close releases the pool.

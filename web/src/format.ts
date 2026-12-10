@@ -119,3 +119,22 @@ export function timelineMax(durations: number[]): number {
   const longest = Math.max(0, ...durations)
   return Math.max(TIMELINE_FLOOR_SECONDS, Math.ceil(longest / TIMELINE_STEP_SECONDS) * TIMELINE_STEP_SECONDS)
 }
+
+const BYTE_UNITS = ['B', 'kB', 'MB', 'GB', 'TB']
+
+/** 2_340_000 → "2.3 MB" (decimal units, like network throughput). */
+export function formatBytes(n: number): string {
+  let v = n
+  let u = 0
+  while (v >= 1000 && u < BYTE_UNITS.length - 1) {
+    v /= 1000
+    u++
+  }
+  return u === 0 ? `${Math.round(v)} B` : `${v.toFixed(1)} ${BYTE_UNITS[u]}`
+}
+
+/** 35.2 → "35 µs", 2140 → "2.1 ms". */
+export function formatMicros(us: number): string {
+  if (!us) return '—'
+  return us >= 1000 ? `${(us / 1000).toFixed(1)} ms` : `${Math.round(us)} µs`
+}

@@ -18,6 +18,7 @@ definitions:
     - MES-REQ-002
     - MES-REQ-003
     - MES-REQ-004
+    - MES-REQ-005
     - MES-DB-001
     type: string
     x-enum-comments:
@@ -31,6 +32,7 @@ definitions:
     - ""
     - ""
     - NUL characters or over-long identifiers Postgres can't store
+    - ""
     - ""
     - ""
     - ""
@@ -57,6 +59,7 @@ definitions:
     - CodeUnsupportedContentType
     - CodeInvalidQuery
     - CodeNotFound
+    - CodeConflict
     - CodeDBUnavailable
   model.AlarmCount:
     properties:
@@ -70,6 +73,71 @@ definitions:
     - code
     - count
     - message
+    type: object
+  model.BenchmarkParams:
+    properties:
+      batch_size:
+        type: integer
+      concurrency:
+        type: integer
+      lines:
+        type: integer
+    required:
+    - batch_size
+    - concurrency
+    - lines
+    type: object
+  model.BenchmarkRun:
+    properties:
+      accepted:
+        type: integer
+      batch_size:
+        type: integer
+      bytes_sent:
+        type: integer
+      concurrency:
+        type: integer
+      duration_seconds:
+        type: number
+      errors:
+        description: failed HTTP requests
+        type: integer
+      id:
+        type: string
+      latency_ms:
+        allOf:
+        - $ref: '#/definitions/model.Latency'
+        description: per batch request
+      lines:
+        type: integer
+      lines_per_second:
+        type: number
+      mb_per_second:
+        type: number
+      parse_us_per_line:
+        type: number
+      rejected:
+        type: integer
+      requests:
+        type: integer
+      started_at:
+        type: string
+    required:
+    - accepted
+    - batch_size
+    - bytes_sent
+    - concurrency
+    - duration_seconds
+    - errors
+    - id
+    - latency_ms
+    - lines
+    - lines_per_second
+    - mb_per_second
+    - parse_us_per_line
+    - rejected
+    - requests
+    - started_at
     type: object
   model.ComponentSummary:
     properties:
@@ -206,6 +274,22 @@ definitions:
     - code
     - count
     type: object
+  model.IOTotals:
+    properties:
+      bytes_in:
+        type: integer
+      bytes_out:
+        type: integer
+      lines:
+        type: integer
+      requests:
+        type: integer
+    required:
+    - bytes_in
+    - bytes_out
+    - lines
+    - requests
+    type: object
   model.IngestResponse:
     properties:
       accepted:
@@ -303,6 +387,35 @@ definitions:
     - p50
     - p95
     - p99
+    type: object
+  model.LiveMetrics:
+    properties:
+      db:
+        $ref: '#/definitions/model.PoolStats'
+      routes:
+        items:
+          $ref: '#/definitions/model.RouteLatency'
+        type: array
+      runtime:
+        $ref: '#/definitions/model.RuntimeStats'
+      stages:
+        items:
+          $ref: '#/definitions/model.StageLatency'
+        type: array
+      throughput:
+        $ref: '#/definitions/model.Throughput'
+      totals:
+        $ref: '#/definitions/model.IOTotals'
+      uptime_seconds:
+        type: number
+    required:
+    - db
+    - routes
+    - runtime
+    - stages
+    - throughput
+    - totals
+    - uptime_seconds
     type: object
   model.MachineFailure:
     properties:
@@ -428,6 +541,33 @@ definitions:
     - phase
     - total_seconds
     type: object
+  model.PoolStats:
+    properties:
+      acquire_count:
+        type: integer
+      acquire_wait_ms:
+        description: total time spent waiting
+        type: number
+      acquired_conns:
+        type: integer
+      empty_acquire_count:
+        description: acquires that had to wait for a connection
+        type: integer
+      idle_conns:
+        type: integer
+      max_conns:
+        type: integer
+      total_conns:
+        type: integer
+    required:
+    - acquire_count
+    - acquire_wait_ms
+    - acquired_conns
+    - empty_acquire_count
+    - idle_conns
+    - max_conns
+    - total_conns
+    type: object
   model.ReasonCount:
     properties:
       avg_overrun_seconds:
@@ -452,6 +592,54 @@ definitions:
     required:
     - code
     - line
+    type: object
+  model.RouteLatency:
+    properties:
+      avg_ms:
+        type: number
+      bytes_in:
+        type: integer
+      bytes_out:
+        type: integer
+      errors:
+        description: 5xx
+        type: integer
+      p50_ms:
+        type: number
+      p95_ms:
+        type: number
+      p99_ms:
+        type: number
+      requests:
+        type: integer
+      route:
+        type: string
+    required:
+    - avg_ms
+    - bytes_in
+    - bytes_out
+    - errors
+    - p50_ms
+    - p95_ms
+    - p99_ms
+    - requests
+    - route
+    type: object
+  model.RuntimeStats:
+    properties:
+      goroutines:
+        type: integer
+      heap_mb:
+        type: number
+      last_gc_pause_ms:
+        type: number
+      num_gc:
+        type: integer
+    required:
+    - goroutines
+    - heap_mb
+    - last_gc_pause_ms
+    - num_gc
     type: object
   model.ServiceMetrics:
     properties:
@@ -522,6 +710,28 @@ definitions:
     - top_reasons
     - worst_presses
     type: object
+  model.StageLatency:
+    properties:
+      avg_us:
+        type: number
+      count:
+        type: integer
+      p50_us:
+        type: number
+      p95_us:
+        type: number
+      p99_us:
+        type: number
+      stage:
+        type: string
+    required:
+    - avg_us
+    - count
+    - p50_us
+    - p95_us
+    - p99_us
+    - stage
+    type: object
   model.Status:
     properties:
       status:
@@ -556,6 +766,22 @@ definitions:
     - pass_rate
     - passed
     - total
+    type: object
+  model.Throughput:
+    properties:
+      bytes_in_per_second:
+        type: number
+      bytes_out_per_second:
+        type: number
+      lines_per_second:
+        type: number
+      requests_per_second:
+        type: number
+    required:
+    - bytes_in_per_second
+    - bytes_out_per_second
+    - lines_per_second
+    - requests_per_second
     type: object
   model.ToolDelay:
     properties:
@@ -666,6 +892,68 @@ paths:
         and tools, alarms'
       tags:
       - quality
+  /v1/benchmark/live:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.LiveMetrics'
+      summary: 'Live software metrics: throughput, I/O, per-line parse/store time,
+        per-endpoint latency, DB pool, runtime'
+      tags:
+      - common
+  /v1/benchmark/runs:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/model.BenchmarkRun'
+            type: array
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Recent capacity-test results, newest first
+      tags:
+      - common
+    post:
+      consumes:
+      - application/json
+      description: Sends synthetic PLC batches over HTTP to an ingest stack on a scratch
+        schema (real data is untouched) and reports throughput and latency. One run
+        at a time.
+      parameters:
+      - description: lines (100–50000, default 10000), concurrency (1–64, default
+          8), batch_size (1–1000, default 100)
+        in: body
+        name: params
+        schema:
+          $ref: '#/definitions/model.BenchmarkParams'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/model.BenchmarkRun'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Run a capacity test
+      tags:
+      - common
   /v1/cycles:
     get:
       parameters:
