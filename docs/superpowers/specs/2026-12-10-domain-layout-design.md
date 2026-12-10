@@ -7,15 +7,14 @@
 
 ## 1. Intent
 
-The user wants the repo laid out the way a mature, domain-grouped Go codebase is: code grouped
+The user wants the repo laid out as a domain-grouped Go codebase: code grouped
 by business area, one package per entity, the same set of files in every entity package, a
 strict layer flow, one route registry, generated API docs, and a generator for new entities.
 The goal is predictability: going from an endpoint to its package to its file takes no
 thought, and new contributors and AI agents can copy any entity package. **Behaviour does not
 change**: same endpoints, same wire format, same error codes, same e2e numbers.
 
-The repo is public: copy the *pattern* only. No names or internals of the codebase the
-pattern was taken from.
+The repo is public: use plain, generic Go names throughout.
 
 ## 2. Goals / non-goals / anti-goals
 
@@ -117,8 +116,7 @@ layer; never call another package's store (go through its Service).
 
 ## 6. Entity package files
 
-Names are generic Go equivalents of the pattern's (user decision: nothing in this public repo
-should read as copied from the source codebase). For entity `x` (lowercase package, no
+Names are plain, generic Go names (user decision). For entity `x` (lowercase package, no
 underscores):
 
 | File | Layer | Contents |

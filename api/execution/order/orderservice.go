@@ -27,6 +27,9 @@ type Service interface {
 	Get(rc *reqctx.Context, jobID string) (model.OrderView, error)
 }
 
+// errNotFound keeps MES-1's client message; it still matches errorhandler.ErrNotFound.
+var errNotFound = &errorhandler.Error{Code: errorhandler.CodeNotFound, Message: "order not found", Err: errorhandler.ErrNotFound}
+
 type service struct{}
 
 // NewService returns the order service.
@@ -106,7 +109,7 @@ func (service) Get(rc *reqctx.Context, jobID string) (model.OrderView, error) {
 		return model.OrderView{}, fmt.Errorf("get order %s: %w", jobID, err)
 	}
 	if !found {
-		return model.OrderView{}, fmt.Errorf("get order %s: %w", jobID, errorhandler.ErrNotFound)
+		return model.OrderView{}, fmt.Errorf("get order %s: %w", jobID, errNotFound)
 	}
 	if o.Events, err = dbEvents(rc, orderID); err != nil {
 		return model.OrderView{}, fmt.Errorf("get order %s events: %w", jobID, err)

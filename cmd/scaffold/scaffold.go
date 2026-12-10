@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,18 +35,13 @@ type data struct {
 // its model struct, and registers its handler in cmd/server. It returns the
 // files written or changed.
 func Generate(root, domain, entity string) ([]string, error) {
-	if !validName.MatchString(domain) || !validName.MatchString(entity) {
+	if !validName.MatchString(domain) || !validName.MatchString(entity) || token.IsKeyword(domain) || token.IsKeyword(entity) {
 		return nil, errInvalidName
 	}
 	pkgDir := filepath.Join(root, "api", domain, entity)
-	if _, err := os.Stat(pkgDir); err == nil {
-		return nil, fmt.Errorf("%w: %s", errExists, pkgDir)
-	}
 	d := data{Module: module, Domain: domain, Entity: entity, Title: strings.ToUpper(entity[:1]) + entity[1:]}
-
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
-		return nil, err
-	}
+	routesFile := filepath.Join(root, "cmd/server/routes/routes.go")
+	mainFile := filepath.Join(root, "cmd/server/main.go")
 	targets := map[string]string{
 		"handler.go.tmpl":      filepath.Join(pkgDir, entity+"handler.go"),
 		"service.go.tmpl":      filepath.Join(pkgDir, entity+"service.go"),
@@ -54,6 +50,13 @@ func Generate(root, domain, entity string) ([]string, error) {
 		"handler_test.go.tmpl": filepath.Join(pkgDir, entity+"handler_test.go"),
 		"service_test.go.tmpl": filepath.Join(pkgDir, entity+"service_test.go"),
 		"model.go.tmpl":        filepath.Join(root, "model", entity+".go"),
+	}
+	// Check everything before writing anything, so a refusal leaves no trace.
+	if err := checkFree(pkgDir, targets, d, routesFile, mainFile); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		return nil, err
 	}
 	var written []string
 	for tmpl, dst := range targets {
@@ -64,20 +67,45 @@ func Generate(root, domain, entity string) ([]string, error) {
 	}
 
 	importLine := fmt.Sprintf("\t%q\n", module+"/api/"+domain+"/"+entity)
-	routesFile := filepath.Join(root, "cmd/server/routes/routes.go")
 	if err := insert(routesFile, importLine, map[string]string{
 		"// scaffold:deps":     fmt.Sprintf("%s *%s.Handler", d.Title, entity),
 		"// scaffold:register": fmt.Sprintf("{d.%s.Routes(), %q},", d.Title, module+"/api/"+domain+"/"+entity),
 	}); err != nil {
 		return written, err
 	}
-	mainFile := filepath.Join(root, "cmd/server/main.go")
 	if err := insert(mainFile, importLine, map[string]string{
 		"// scaffold:deps-wire": fmt.Sprintf("%s: %s.NewHandler(%s.NewService()),", d.Title, entity, entity),
 	}); err != nil {
 		return written, err
 	}
 	return append(written, routesFile, mainFile), nil
+}
+
+// checkFree refuses an entity whose package, files, model, handler field or
+// import name already exists (e.g. ENTITY=order would clobber model/order.go).
+func checkFree(pkgDir string, targets map[string]string, d data, files ...string) error {
+	if _, err := os.Stat(pkgDir); err == nil {
+		return fmt.Errorf("%w: %s", errExists, pkgDir)
+	}
+	for _, dst := range targets {
+		if _, err := os.Stat(dst); err == nil {
+			return fmt.Errorf("%w: %s", errExists, dst)
+		}
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		src := string(b)
+		if strings.Contains(src, "\t"+d.Title+" ") || strings.Contains(src, "\t"+d.Title+":") {
+			return fmt.Errorf("%w: field %s in %s", errExists, d.Title, f)
+		}
+		if strings.Contains(src, "/"+d.Entity+"\"\n") {
+			return fmt.Errorf("%w: package name %s already imported in %s", errExists, d.Entity, f)
+		}
+	}
+	return nil
 }
 
 func render(tmpl, dst string, d data) error {

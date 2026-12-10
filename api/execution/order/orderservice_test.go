@@ -221,6 +221,9 @@ func TestGetOrderNotFound(t *testing.T) {
 	if !errors.Is(err, errorhandler.ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
+	if code, msg := errorhandler.Classify(err); code != errorhandler.CodeNotFound || msg != "order not found" {
+		t.Fatalf("classified as %s %q, want MES-REQ-004 \"order not found\" (unchanged from MES-1)", code, msg)
+	}
 }
 
 func TestGetOrderComponents(t *testing.T) {

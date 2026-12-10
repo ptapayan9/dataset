@@ -3,7 +3,6 @@ package order
 import (
 	"fmt"
 
-	"github.com/ptapayan9/dataset/lib/errorhandler"
 	"github.com/ptapayan9/dataset/lib/reqctx"
 	"github.com/ptapayan9/dataset/model"
 )
@@ -29,7 +28,7 @@ func (m *MockService) Apply(*reqctx.Context, model.LockedOrder, model.Event, str
 func (m *MockService) Get(_ *reqctx.Context, jobID string) (model.OrderView, error) {
 	o, ok := m.Orders[jobID]
 	if !ok {
-		return model.OrderView{}, fmt.Errorf("get order %s: %w", jobID, errorhandler.ErrNotFound)
+		return model.OrderView{}, fmt.Errorf("get order %s: %w", jobID, errNotFound)
 	}
 	return o, m.Err
 }

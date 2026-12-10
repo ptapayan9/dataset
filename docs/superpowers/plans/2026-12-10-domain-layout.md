@@ -18,7 +18,7 @@
   - Same endpoints, status codes, JSON bodies (snake_case keys) and `MES-*` codes.
   - The e2e result stays `12949 cycles, 3142 passed, 9807 failed`, with replay 1 `accepted 32449 / duplicates 30 / rejected 5`.
   - `cmd/plcsim` stays untouched.
-- **Generic names only** (user decision): `Service`, `NewService`, `MockService`, `route.Wrap`, `reqctx.Context`, and files `xhandler.go`, `xservice.go`, `xstore.go`, `xmock.go`, `xhandler_test.go`, `xservice_test.go`. None of the photo codebase's names.
+- **Generic names only** (user decision): `Service`, `NewService`, `MockService`, `route.Wrap`, `reqctx.Context`, and files `xhandler.go`, `xservice.go`, `xstore.go`, `xmock.go`, `xhandler_test.go`, `xservice_test.go`.
 - Flow `route.Wrap → handler → Service → store`. A store writes only its own tables (ownership in the spec §5); it may read others' via joins. No package calls another package's store.
 - Every package has `type Service interface{...}`, an unexported implementation struct, and `NewService(deps...) Service` (returning the interface so `MockService` substitutes cleanly). No package-level mutable state.
 - Ingest: one tx per line (`datastore.InTx`). Read routes: one read-only tx per request opened by `route.Wrap`.

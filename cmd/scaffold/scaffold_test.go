@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,4 +82,42 @@ func TestGenerateCompilesAndRegisters(t *testing.T) {
 			t.Errorf("Generate(%q, %q) must fail", bad[0], bad[1])
 		}
 	}
+}
+
+func TestGenerateRefusesCollisionsWithoutWriting(t *testing.T) {
+	tmp := copyRepo(t)
+	before := snapshot(t, tmp)
+	for _, tc := range [][2]string{
+		{"sales", "order"},   // model/order.go and routes Deps.Order already exist
+		{"quality", "type"},  // Go keyword
+		{"quality", "fault"}, // existing package name in another domain is fine only if nothing collides; here api/quality/fault exists
+	} {
+		if _, err := Generate(tmp, tc[0], tc[1]); err == nil {
+			t.Errorf("Generate(%q, %q) must fail", tc[0], tc[1])
+		}
+	}
+	if after := snapshot(t, tmp); after != before {
+		t.Fatal("a refused Generate must not write or change any file")
+	}
+}
+
+// snapshot is every file path with its size and content hash, as one string.
+func snapshot(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s %x\n", path, sha256.Sum256(data))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }
