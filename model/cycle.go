@@ -61,10 +61,10 @@ type Cycle struct {
 	ComponentID      string          `json:"component_id"`
 	MachineID        string          `json:"machine_id"`
 	Status           string          `json:"status"`
-	StartedAt        *time.Time      `json:"started_at"`
-	CompletedAt      *time.Time      `json:"completed_at"`
-	DurationSeconds  *int            `json:"duration_seconds"`
-	DeviationSeconds *int            `json:"deviation_seconds"`
-	Quantity         *float64        `json:"quantity"`
-	Failure          json.RawMessage `json:"failure"`
+	StartedAt        *time.Time      `json:"started_at" extensions:"x-nullable"`
+	CompletedAt      *time.Time      `json:"completed_at" extensions:"x-nullable"`
+	DurationSeconds  *int            `json:"duration_seconds" extensions:"x-nullable"`
+	DeviationSeconds *int            `json:"deviation_seconds" extensions:"x-nullable"`
+	Quantity         *float64        `json:"quantity" extensions:"x-nullable"`
+	Failure          json.RawMessage `json:"failure" swaggertype:"object" extensions:"x-nullable"`
 }

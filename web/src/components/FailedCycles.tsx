@@ -1,5 +1,5 @@
-import type { Cycle } from '../api'
-import { formatDeviation, formatDuration, humanize } from '../format'
+import type { ModelCycle as Cycle } from '../api/mes'
+import { formatDeviation, formatDuration, humanize, parseFailure } from '../format'
 import { BreakdownBar } from './BreakdownBar'
 
 interface Props {
@@ -26,7 +26,9 @@ export function FailedCycles({ cycles, canLoadMore, onLoadMore }: Props) {
           </tr>
         </thead>
         <tbody>
-          {cycles.map((c) => (
+          {cycles.map((c) => {
+            const failure = parseFailure(c.failure)
+            return (
             <tr key={c.cycle_id}>
               <td className="mono">{c.cycle_id}</td>
               <td>{c.machine_id}</td>
@@ -34,10 +36,11 @@ export function FailedCycles({ cycles, canLoadMore, onLoadMore }: Props) {
               <td className="nowrap">{c.component_id}</td>
               <td className="num">{c.duration_seconds != null ? formatDuration(c.duration_seconds) : '—'}</td>
               <td className="num fail">{formatDeviation(c.deviation_seconds ?? 0)}</td>
-              <td>{c.failure ? humanize(c.failure.reason_code) : '—'}</td>
-              <td>{c.failure ? <BreakdownBar failure={c.failure} /> : <span className="muted">not reported</span>}</td>
+              <td>{failure ? humanize(failure.reason_code) : '—'}</td>
+              <td>{failure ? <BreakdownBar failure={failure} /> : <span className="muted">not reported</span>}</td>
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
       {canLoadMore && (

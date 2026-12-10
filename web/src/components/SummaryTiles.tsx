@@ -1,4 +1,4 @@
-import type { Summary } from '../api'
+import type { ModelSummary as Summary } from '../api/mes'
 import { formatPercent } from '../format'
 
 export function SummaryTiles({ summary }: { summary: Summary }) {

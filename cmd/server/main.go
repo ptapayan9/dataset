@@ -36,6 +36,10 @@ const (
 	writeTimeout      = 60 * time.Second
 )
 
+// @title			MES PLC ingest
+// @version		1
+// @description	PLC event ingest, order state and cycle observability.
+// @BasePath		/
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {

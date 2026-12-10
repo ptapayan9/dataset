@@ -1,4 +1,4 @@
-import type { FaultCount } from '../api'
+import type { ModelFaultCount as FaultCount } from '../api/mes'
 
 // Labels for the service's codes (internal/plc/errors.go).
 const labels: Record<string, string> = {

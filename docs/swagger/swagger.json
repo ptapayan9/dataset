@@ -1,0 +1,703 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "PLC event ingest, order state and cycle observability.",
+        "title": "MES PLC ingest",
+        "contact": {},
+        "version": "1"
+    },
+    "basePath": "/",
+    "paths": {
+        "/healthz": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Liveness",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.Status"
+                        }
+                    }
+                }
+            }
+        },
+        "/readyz": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Readiness (database reachable)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.Status"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/cycles": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "List cycles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "open, missing_start, passed or failed",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "machine id",
+                        "name": "machine_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "job (order) id",
+                        "name": "job_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "component part id",
+                        "name": "component_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "page size, 1-500 (default 50)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.CyclePage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/cycles/summary": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "Cycle pass/fail totals and per-machine results",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.Summary"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/faults/summary": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "Ingest fault counts by code",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/model.FaultCount"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/orders/{job_id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "execution"
+                ],
+                "summary": "Order state, event history and per-component cycle results",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job (order) id",
+                        "name": "job_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.OrderView"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/plc/events": {
+            "post": {
+                "description": "One event (application/json) or a batch (application/x-ndjson). Each line is stored in its own transaction; partial success is a 200 listing rejected lines.",
+                "consumes": [
+                    "application/json",
+                    "application/x-ndjson"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "execution"
+                ],
+                "summary": "Ingest PLC events",
+                "parameters": [
+                    {
+                        "description": "event JSON, or NDJSON lines",
+                        "name": "events",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.IngestResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "errorhandler.Code": {
+            "type": "string",
+            "enum": [
+                "MES-PLC-001",
+                "MES-PLC-002",
+                "MES-PLC-003",
+                "MES-PLC-004",
+                "MES-PLC-005",
+                "MES-PLC-006",
+                "MES-PLC-008",
+                "MES-PLC-009",
+                "MES-PLC-101",
+                "MES-PLC-102",
+                "MES-PLC-103",
+                "MES-PLC-104",
+                "MES-REQ-001",
+                "MES-REQ-002",
+                "MES-REQ-003",
+                "MES-REQ-004",
+                "MES-DB-001"
+            ],
+            "x-enum-comments": {
+                "CodeInvalidValue": "NUL characters or over-long identifiers Postgres can't store"
+            },
+            "x-enum-descriptions": [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "NUL characters or over-long identifiers Postgres can't store",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+            ],
+            "x-enum-varnames": [
+                "CodeMalformedJSON",
+                "CodeMissingField",
+                "CodeInvalidType",
+                "CodeNegativeQuantity",
+                "CodeInvalidTimestamp",
+                "CodeUnknownEventType",
+                "CodeDuplicateConflict",
+                "CodeInvalidValue",
+                "CodeMachineIDMissing",
+                "CodePartMismatch",
+                "CodeCustomerMismatch",
+                "CodeCycleTimeMismatch",
+                "CodeBodyTooLarge",
+                "CodeUnsupportedContentType",
+                "CodeInvalidQuery",
+                "CodeNotFound",
+                "CodeDBUnavailable"
+            ]
+        },
+        "model.ComponentSummary": {
+            "type": "object",
+            "required": [
+                "component_id",
+                "failed",
+                "missing_start",
+                "open",
+                "passed"
+            ],
+            "properties": {
+                "component_id": {
+                    "type": "string"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "missing_start": {
+                    "type": "integer"
+                },
+                "open": {
+                    "type": "integer"
+                },
+                "passed": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.Cycle": {
+            "type": "object",
+            "required": [
+                "completed_at",
+                "component_id",
+                "cycle_id",
+                "deviation_seconds",
+                "duration_seconds",
+                "failure",
+                "job_id",
+                "machine_id",
+                "quantity",
+                "started_at",
+                "status"
+            ],
+            "properties": {
+                "completed_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "component_id": {
+                    "type": "string"
+                },
+                "cycle_id": {
+                    "type": "string"
+                },
+                "deviation_seconds": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "duration_seconds": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "failure": {
+                    "type": "object",
+                    "x-nullable": true
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "machine_id": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "started_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.CyclePage": {
+            "type": "object",
+            "required": [
+                "cycles",
+                "next_cursor"
+            ],
+            "properties": {
+                "cycles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Cycle"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.ErrorBody": {
+            "type": "object",
+            "required": [
+                "code",
+                "message",
+                "request_id"
+            ],
+            "properties": {
+                "code": {
+                    "$ref": "#/definitions/errorhandler.Code"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.FaultCount": {
+            "type": "object",
+            "required": [
+                "code",
+                "count"
+            ],
+            "properties": {
+                "code": {
+                    "$ref": "#/definitions/errorhandler.Code"
+                },
+                "count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.IngestResponse": {
+            "type": "object",
+            "required": [
+                "accepted",
+                "duplicates",
+                "rejected",
+                "request_id",
+                "soft_faults"
+            ],
+            "properties": {
+                "accepted": {
+                    "type": "integer"
+                },
+                "duplicates": {
+                    "type": "integer"
+                },
+                "rejected": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.RejectedLine"
+                    }
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "soft_faults": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.MachineSummary": {
+            "type": "object",
+            "required": [
+                "avg_seconds",
+                "failed",
+                "machine_id",
+                "missing_start",
+                "open",
+                "p95_seconds",
+                "passed"
+            ],
+            "properties": {
+                "avg_seconds": {
+                    "type": "number"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "machine_id": {
+                    "type": "string"
+                },
+                "missing_start": {
+                    "type": "integer"
+                },
+                "open": {
+                    "type": "integer"
+                },
+                "p95_seconds": {
+                    "type": "number"
+                },
+                "passed": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.OrderEvent": {
+            "type": "object",
+            "required": [
+                "event_type",
+                "machine_id",
+                "occurred_at",
+                "quantity",
+                "xid"
+            ],
+            "properties": {
+                "event_type": {
+                    "type": "string"
+                },
+                "machine_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "number"
+                },
+                "xid": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.OrderView": {
+            "type": "object",
+            "required": [
+                "components",
+                "customer_id",
+                "events",
+                "job_id",
+                "last_event",
+                "last_event_at",
+                "metadata",
+                "part_id",
+                "state",
+                "target_due",
+                "target_quantity",
+                "unit_price_estimate"
+            ],
+            "properties": {
+                "components": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ComponentSummary"
+                    }
+                },
+                "customer_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.OrderEvent"
+                    }
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "last_event": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "last_event_at": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "metadata": {
+                    "type": "object",
+                    "x-nullable": true
+                },
+                "part_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "state": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "target_due": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "target_quantity": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "unit_price_estimate": {
+                    "type": "number",
+                    "x-nullable": true
+                }
+            }
+        },
+        "model.RejectedLine": {
+            "type": "object",
+            "required": [
+                "code",
+                "line"
+            ],
+            "properties": {
+                "code": {
+                    "$ref": "#/definitions/errorhandler.Code"
+                },
+                "line": {
+                    "type": "integer"
+                },
+                "xid": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.Status": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.Summary": {
+            "type": "object",
+            "required": [
+                "failed",
+                "machines",
+                "missing_start",
+                "open",
+                "pass_rate",
+                "passed",
+                "total"
+            ],
+            "properties": {
+                "failed": {
+                    "type": "integer"
+                },
+                "machines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.MachineSummary"
+                    }
+                },
+                "missing_start": {
+                    "type": "integer"
+                },
+                "open": {
+                    "type": "integer"
+                },
+                "pass_rate": {
+                    "description": "passed / (passed + failed)",
+                    "type": "number"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        }
+    }
+}

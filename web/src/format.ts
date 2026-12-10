@@ -37,3 +37,18 @@ export function formatPercent(ratio: number): string {
 export function humanize(code: string): string {
   return code.replaceAll('_', ' ')
 }
+
+/** A failed cycle's breakdown, as the simulator and dummy dataset send it. */
+export interface Failure {
+  reason_code: string
+  breakdown_seconds: Record<string, number>
+}
+
+/** The API types failure as free-form JSON; return it only if it has the expected shape. */
+export function parseFailure(v: unknown): Failure | null {
+  if (typeof v !== 'object' || v === null) return null
+  const { reason_code, breakdown_seconds } = v as Record<string, unknown>
+  if (typeof reason_code !== 'string' || typeof breakdown_seconds !== 'object' || breakdown_seconds === null) return null
+  if (!Object.values(breakdown_seconds).every((n) => typeof n === 'number')) return null
+  return { reason_code, breakdown_seconds: breakdown_seconds as Record<string, number> }
+}

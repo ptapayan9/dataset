@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchCycles, fetchFaults, fetchSummary } from './api'
+import { fetchCycles, fetchFaults, fetchSummary } from './fetchers'
 import { FailedCycles } from './components/FailedCycles'
 import { FaultSummary } from './components/FaultSummary'
 import { MachineTable } from './components/MachineTable'

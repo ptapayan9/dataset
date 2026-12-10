@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration, humanize } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -36,5 +36,18 @@ describe('breakdownSegments', () => {
 describe('humanize', () => {
   it('replaces every underscore', () => {
     expect(humanize('material_wait_overrun')).toBe('material wait overrun')
+  })
+})
+
+describe('parseFailure', () => {
+  it('accepts the simulator shape', () => {
+    const f = parseFailure({ reason_code: 'cure_overrun', breakdown_seconds: { cure: 900, setup: 60 } })
+    expect(f?.reason_code).toBe('cure_overrun')
+    expect(f?.breakdown_seconds.cure).toBe(900)
+  })
+  it('rejects anything else', () => {
+    expect(parseFailure(null)).toBeNull()
+    expect(parseFailure({ reason_code: 3 })).toBeNull()
+    expect(parseFailure({ reason_code: 'x', breakdown_seconds: { a: 'b' } })).toBeNull()
   })
 })

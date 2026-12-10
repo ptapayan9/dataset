@@ -100,3 +100,14 @@ func TestWrapSuccessStatus(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+func TestTypedHandler(t *testing.T) {
+	type out struct {
+		N int `json:"n"`
+	}
+	h := route.Typed(func(*reqctx.Context) (out, error) { return out{N: 7}, nil })
+	v, err := h(nil)
+	if err != nil || v.(out).N != 7 {
+		t.Fatalf("v = %v err = %v", v, err)
+	}
+}

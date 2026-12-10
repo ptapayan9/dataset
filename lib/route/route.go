@@ -33,6 +33,12 @@ const (
 // value (written as JSON) or an error (mapped by errorhandler).
 type HandlerFunc func(rc *reqctx.Context) (any, error)
 
+// Typed adapts a handler with a concrete response type. Handlers declare what
+// they return (and swag reads it from their annotations); Wrap still sees any.
+func Typed[T any](fn func(rc *reqctx.Context) (T, error)) HandlerFunc {
+	return func(rc *reqctx.Context) (any, error) { return fn(rc) }
+}
+
 // Route is one endpoint.
 type Route struct {
 	Name          string

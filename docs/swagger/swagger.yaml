@@ -1,0 +1,500 @@
+basePath: /
+definitions:
+  errorhandler.Code:
+    enum:
+    - MES-PLC-001
+    - MES-PLC-002
+    - MES-PLC-003
+    - MES-PLC-004
+    - MES-PLC-005
+    - MES-PLC-006
+    - MES-PLC-008
+    - MES-PLC-009
+    - MES-PLC-101
+    - MES-PLC-102
+    - MES-PLC-103
+    - MES-PLC-104
+    - MES-REQ-001
+    - MES-REQ-002
+    - MES-REQ-003
+    - MES-REQ-004
+    - MES-DB-001
+    type: string
+    x-enum-comments:
+      CodeInvalidValue: NUL characters or over-long identifiers Postgres can't store
+    x-enum-descriptions:
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - NUL characters or over-long identifiers Postgres can't store
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    x-enum-varnames:
+    - CodeMalformedJSON
+    - CodeMissingField
+    - CodeInvalidType
+    - CodeNegativeQuantity
+    - CodeInvalidTimestamp
+    - CodeUnknownEventType
+    - CodeDuplicateConflict
+    - CodeInvalidValue
+    - CodeMachineIDMissing
+    - CodePartMismatch
+    - CodeCustomerMismatch
+    - CodeCycleTimeMismatch
+    - CodeBodyTooLarge
+    - CodeUnsupportedContentType
+    - CodeInvalidQuery
+    - CodeNotFound
+    - CodeDBUnavailable
+  model.ComponentSummary:
+    properties:
+      component_id:
+        type: string
+      failed:
+        type: integer
+      missing_start:
+        type: integer
+      open:
+        type: integer
+      passed:
+        type: integer
+    required:
+    - component_id
+    - failed
+    - missing_start
+    - open
+    - passed
+    type: object
+  model.Cycle:
+    properties:
+      completed_at:
+        type: string
+        x-nullable: true
+      component_id:
+        type: string
+      cycle_id:
+        type: string
+      deviation_seconds:
+        type: integer
+        x-nullable: true
+      duration_seconds:
+        type: integer
+        x-nullable: true
+      failure:
+        type: object
+        x-nullable: true
+      job_id:
+        type: string
+      machine_id:
+        type: string
+      quantity:
+        type: number
+        x-nullable: true
+      started_at:
+        type: string
+        x-nullable: true
+      status:
+        type: string
+    required:
+    - completed_at
+    - component_id
+    - cycle_id
+    - deviation_seconds
+    - duration_seconds
+    - failure
+    - job_id
+    - machine_id
+    - quantity
+    - started_at
+    - status
+    type: object
+  model.CyclePage:
+    properties:
+      cycles:
+        items:
+          $ref: '#/definitions/model.Cycle'
+        type: array
+      next_cursor:
+        type: string
+    required:
+    - cycles
+    - next_cursor
+    type: object
+  model.ErrorBody:
+    properties:
+      code:
+        $ref: '#/definitions/errorhandler.Code'
+      message:
+        type: string
+      request_id:
+        type: string
+    required:
+    - code
+    - message
+    - request_id
+    type: object
+  model.FaultCount:
+    properties:
+      code:
+        $ref: '#/definitions/errorhandler.Code'
+      count:
+        type: integer
+    required:
+    - code
+    - count
+    type: object
+  model.IngestResponse:
+    properties:
+      accepted:
+        type: integer
+      duplicates:
+        type: integer
+      rejected:
+        items:
+          $ref: '#/definitions/model.RejectedLine'
+        type: array
+      request_id:
+        type: string
+      soft_faults:
+        type: integer
+    required:
+    - accepted
+    - duplicates
+    - rejected
+    - request_id
+    - soft_faults
+    type: object
+  model.MachineSummary:
+    properties:
+      avg_seconds:
+        type: number
+      failed:
+        type: integer
+      machine_id:
+        type: string
+      missing_start:
+        type: integer
+      open:
+        type: integer
+      p95_seconds:
+        type: number
+      passed:
+        type: integer
+    required:
+    - avg_seconds
+    - failed
+    - machine_id
+    - missing_start
+    - open
+    - p95_seconds
+    - passed
+    type: object
+  model.OrderEvent:
+    properties:
+      event_type:
+        type: string
+      machine_id:
+        type: string
+        x-nullable: true
+      occurred_at:
+        type: string
+      quantity:
+        type: number
+      xid:
+        type: string
+    required:
+    - event_type
+    - machine_id
+    - occurred_at
+    - quantity
+    - xid
+    type: object
+  model.OrderView:
+    properties:
+      components:
+        items:
+          $ref: '#/definitions/model.ComponentSummary'
+        type: array
+      customer_id:
+        type: string
+        x-nullable: true
+      events:
+        items:
+          $ref: '#/definitions/model.OrderEvent'
+        type: array
+      job_id:
+        type: string
+      last_event:
+        type: string
+        x-nullable: true
+      last_event_at:
+        type: string
+        x-nullable: true
+      metadata:
+        type: object
+        x-nullable: true
+      part_id:
+        type: string
+        x-nullable: true
+      state:
+        type: string
+        x-nullable: true
+      target_due:
+        type: string
+        x-nullable: true
+      target_quantity:
+        type: number
+        x-nullable: true
+      unit_price_estimate:
+        type: number
+        x-nullable: true
+    required:
+    - components
+    - customer_id
+    - events
+    - job_id
+    - last_event
+    - last_event_at
+    - metadata
+    - part_id
+    - state
+    - target_due
+    - target_quantity
+    - unit_price_estimate
+    type: object
+  model.RejectedLine:
+    properties:
+      code:
+        $ref: '#/definitions/errorhandler.Code'
+      line:
+        type: integer
+      xid:
+        type: string
+    required:
+    - code
+    - line
+    type: object
+  model.Status:
+    properties:
+      status:
+        type: string
+    required:
+    - status
+    type: object
+  model.Summary:
+    properties:
+      failed:
+        type: integer
+      machines:
+        items:
+          $ref: '#/definitions/model.MachineSummary'
+        type: array
+      missing_start:
+        type: integer
+      open:
+        type: integer
+      pass_rate:
+        description: passed / (passed + failed)
+        type: number
+      passed:
+        type: integer
+      total:
+        type: integer
+    required:
+    - failed
+    - machines
+    - missing_start
+    - open
+    - pass_rate
+    - passed
+    - total
+    type: object
+info:
+  contact: {}
+  description: PLC event ingest, order state and cycle observability.
+  title: MES PLC ingest
+  version: "1"
+paths:
+  /healthz:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.Status'
+      summary: Liveness
+      tags:
+      - common
+  /readyz:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.Status'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Readiness (database reachable)
+      tags:
+      - common
+  /v1/cycles:
+    get:
+      parameters:
+      - description: open, missing_start, passed or failed
+        in: query
+        name: status
+        type: string
+      - description: machine id
+        in: query
+        name: machine_id
+        type: string
+      - description: job (order) id
+        in: query
+        name: job_id
+        type: string
+      - description: component part id
+        in: query
+        name: component_id
+        type: string
+      - description: page size, 1-500 (default 50)
+        in: query
+        name: limit
+        type: integer
+      - description: next_cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.CyclePage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: List cycles
+      tags:
+      - quality
+  /v1/cycles/summary:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.Summary'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Cycle pass/fail totals and per-machine results
+      tags:
+      - quality
+  /v1/faults/summary:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/model.FaultCount'
+            type: array
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Ingest fault counts by code
+      tags:
+      - quality
+  /v1/orders/{job_id}:
+    get:
+      parameters:
+      - description: job (order) id
+        in: path
+        name: job_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.OrderView'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Order state, event history and per-component cycle results
+      tags:
+      - execution
+  /v1/plc/events:
+    post:
+      consumes:
+      - application/json
+      - application/x-ndjson
+      description: One event (application/json) or a batch (application/x-ndjson).
+        Each line is stored in its own transaction; partial success is a 200 listing
+        rejected lines.
+      parameters:
+      - description: event JSON, or NDJSON lines
+        in: body
+        name: events
+        required: true
+        schema:
+          type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.IngestResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: Ingest PLC events
+      tags:
+      - execution
+swagger: "2.0"

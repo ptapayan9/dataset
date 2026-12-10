@@ -1,5 +1,4 @@
-import type { Failure } from '../api'
-import { breakdownSegments, formatDuration, humanize } from '../format'
+import { breakdownSegments, formatDuration, humanize, type Failure } from '../format'
 
 export function BreakdownBar({ failure }: { failure: Failure }) {
   const segments = breakdownSegments(failure.breakdown_seconds)

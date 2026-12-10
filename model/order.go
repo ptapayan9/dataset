@@ -26,15 +26,15 @@ type LockedOrder struct {
 // OrderView is an order with its history and per-component cycle results.
 type OrderView struct {
 	JobID             string             `json:"job_id"`
-	State             *string            `json:"state"`
-	LastEvent         *string            `json:"last_event"`
-	LastEventAt       *time.Time         `json:"last_event_at"`
-	CustomerID        *string            `json:"customer_id"`
-	PartID            *string            `json:"part_id"`
-	TargetDue         *time.Time         `json:"target_due"`
-	TargetQuantity    *float64           `json:"target_quantity"`
-	UnitPriceEstimate *float64           `json:"unit_price_estimate"`
-	Metadata          json.RawMessage    `json:"metadata"`
+	State             *string            `json:"state" extensions:"x-nullable"`
+	LastEvent         *string            `json:"last_event" extensions:"x-nullable"`
+	LastEventAt       *time.Time         `json:"last_event_at" extensions:"x-nullable"`
+	CustomerID        *string            `json:"customer_id" extensions:"x-nullable"`
+	PartID            *string            `json:"part_id" extensions:"x-nullable"`
+	TargetDue         *time.Time         `json:"target_due" extensions:"x-nullable"`
+	TargetQuantity    *float64           `json:"target_quantity" extensions:"x-nullable"`
+	UnitPriceEstimate *float64           `json:"unit_price_estimate" extensions:"x-nullable"`
+	Metadata          json.RawMessage    `json:"metadata" swaggertype:"object" extensions:"x-nullable"`
 	Events            []OrderEvent       `json:"events"`
 	Components        []ComponentSummary `json:"components"`
 }
@@ -43,7 +43,7 @@ type OrderView struct {
 type OrderEvent struct {
 	XID        string    `json:"xid"`
 	EventType  string    `json:"event_type"`
-	MachineID  *string   `json:"machine_id"`
+	MachineID  *string   `json:"machine_id" extensions:"x-nullable"`
 	Quantity   float64   `json:"quantity"`
 	OccurredAt time.Time `json:"occurred_at"`
 }
