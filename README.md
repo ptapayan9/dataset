@@ -47,12 +47,27 @@ The design doc is `docs/superpowers/specs/2026-12-10-plc-cycle-ingest-design.md`
     on its own, and the rest of the batch still goes through.
   - Fixable problems are accepted with a fallback. For example, a missing `machine_id` becomes
     `unknown`.
-  - Both kinds are recorded in `ingest_fault` with a code from `internal/plc/errors.go`.
+  - Both kinds are recorded in `ingest_fault` with a code from `lib/errorhandler`.
 - **Built for many PLCs at once.**
   - Each line is written in its own short transaction that locks only that order's row.
   - Events for different jobs never wait on each other.
   - Events for the same job apply one at a time.
   - Replaying the same data twice changes nothing.
+
+## Code layout
+
+Code is grouped by business domain, one package per entity, each with the same six files
+(handler → service → store). See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the layers and
+rules.
+
+```
+cmd/{server,plcsim,gendata,scaffold}   binaries; cmd/server/routes is the route registry
+api/execution/{plcevent,order}         ingest, order state
+api/quality/{cycle,fault}              cycle judgement, bad PLC data
+api/design/{event,part,customer,actor} master data
+api/common/health                      /healthz, /readyz
+model/  lib/  db/  web/  docs/swagger/
+```
 
 ## Run it locally
 
@@ -129,6 +144,21 @@ failed**. The generator writes those expected totals to `data/plc_events_v2.expe
 docker compose down -v && docker compose up -d   # then restart the service
 ```
 
+If the service refuses to start with "database has the old schema_migrations table", the
+local database predates the goose migrations: run the command above once.
+
+### Make targets
+
+| Target | Does |
+|---|---|
+| `make up` | start Postgres |
+| `make run` | run the service |
+| `make web` | run the page |
+| `make test` | all Go tests (DB required) |
+| `make e2e` | full replay twice, checks totals |
+| `make swagger` / `make swagger-check` | regenerate API docs + page client / fail on drift |
+| `make scaffold DOMAIN=… ENTITY=…` | new entity package, registered |
+
 ## The dummy dataset
 
 `cmd/gendata` turns `manufacturing_events.jsonl` (the original export) into
@@ -176,7 +206,9 @@ Error codes:
 ## Tests
 
 ```sh
-MES_REQUIRE_DB=1 go test -race ./...    # DB tests use mes_test; without MES_REQUIRE_DB they skip if Postgres is down
+MES_REQUIRE_DB=1 go test -race ./...    # DB tests use per-package schemas in mes_test; without MES_REQUIRE_DB they skip if Postgres is down
+(cd db && go test ./...)                 # migrations (separate module)
+make swagger-check                       # API docs and page client match the code
 cd web && npx vitest run && npm run build
 scripts/e2e.sh                           # replays the full dataset twice and checks the totals; port 8080 must be free
 ```

@@ -1,3 +1,21 @@
+.PHONY: up run web test e2e
+
+up:
+	docker compose up -d --wait
+
+run:
+	go run ./cmd/server
+
+web:
+	cd web && npm install && npm run dev
+
+test:
+	MES_REQUIRE_DB=1 go test -race ./...
+	cd db && MES_REQUIRE_DB=1 go test ./...
+
+e2e:
+	scripts/e2e.sh
+
 SWAG := go run github.com/swaggo/swag/cmd/swag@v1.16.6
 
 .PHONY: swagger swagger-check
