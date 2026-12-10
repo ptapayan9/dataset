@@ -15,12 +15,13 @@ cmd/
   scaffold/                 generates a new entity package
 api/<domain>/<entity>/      one package per entity, grouped by domain:
   execution/                runtime / shop floor: plcevent (ingest), order
-  quality/                  cycle (5–15 min judgement), fault (bad PLC data)
+  quality/                  cycle (5–15 min judgement), fault (bad PLC data), analytics
   design/                   master data: event (type registry), part, customer, actor
   common/                   health
 model/                      plain structs (json / db / validate tags); no logic, no api imports
 lib/                        shared plumbing only: reqctx, route, errorhandler, response,
-                            datastore, testdb
+                            datastore, testdb, metrics (Prometheus)
+ops/prometheus.yml          Prometheus scrape config (docker compose)
 db/                         its own Go module: goose migrations + migrator
 docs/swagger/               generated OpenAPI spec (committed)
 web/                        React page; web/src/api/ is the generated client (committed)
@@ -71,7 +72,10 @@ Master-data packages without endpoints (`design/*`) have no handler until they n
    `MES-PLC-1xx` accepted with a fallback, `MES-REQ-*`, `MES-DB-*`) mapped to HTTP status in
    one place. A client-facing `Message` is separate from the internal cause, which is logged
    and never returned.
-6. **Schema changes are migrations** in `db/migrations`, named
+6. **Metrics.** `route.Mount` measures every route (count, latency, in-flight) with bounded
+   labels (the route pattern, a status class). Ingest reports line outcomes. A request the
+   client abandons is `499`, not a 5xx. Analytics endpoints read only; they never write.
+7. **Schema changes are migrations** in `db/migrations`, named
    `<timestamp>_<TICKET>-<description>.sql`. App code never edits schema; the server runs
    `db.Up` at start. Reference data (event types, the `admin` actor) is seeded by migration.
 
