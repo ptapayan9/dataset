@@ -1,0 +1,157 @@
+package plc
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testRegistry() Registry {
+	reg := Registry{}
+	for _, t := range DefaultTypes() {
+		reg[t] = struct{}{}
+	}
+	return reg
+}
+
+// line builds a valid event JSON with the given overrides spliced in as raw
+// `"key":value` fragments replacing the defaults.
+func line(overrides map[string]string) []byte {
+	fields := []struct{ k, v string }{
+		{"xid", `"evt_000001"`},
+		{"timestamp", `"2026-07-03T13:41:56Z"`},
+		{"state", `"WIP"`},
+		{"actor_id", `"ptapayan"`},
+		{"event_type", `"cycle_start"`},
+		{"job_id", `"job_0080"`},
+		{"part_id", `"part_1015"`},
+		{"customer", `{"priority":"normal","facility":"la_01"}`},
+		{"customer_id", `"cust_nimbus"`},
+		{"machine_id", `"press_04"`},
+		{"material", `"carbon_fiber_epoxy"`},
+		{"quantity", `182`},
+		{"metadata", `{"cycle_id":"cyc_1","component_id":"part_1015-c01"}`},
+	}
+	var parts []string
+	for _, f := range fields {
+		v, ok := overrides[f.k]
+		if !ok {
+			v = f.v
+		}
+		if v == "-" { // drop the field
+			continue
+		}
+		parts = append(parts, `"`+f.k+`":`+v)
+	}
+	return []byte("{" + strings.Join(parts, ",") + "}")
+}
+
+func TestParse(t *testing.T) {
+	reg := testRegistry()
+	tests := []struct {
+		name      string
+		in        []byte
+		wantCode  Code
+		wantField string
+		check     func(t *testing.T, e Event, faults []Fault)
+	}{
+		{name: "valid_cycle_start", in: line(nil), check: func(t *testing.T, e Event, f []Fault) {
+			if e.CycleID != "cyc_1" || e.ComponentID != "part_1015-c01" {
+				t.Fatalf("cycle/component = %q/%q", e.CycleID, e.ComponentID)
+			}
+			if e.Customer.Facility != "la_01" || e.Type != "cycle_start" || len(f) != 0 {
+				t.Fatalf("unexpected %+v faults=%v", e, f)
+			}
+		}},
+		{name: "malformed", in: []byte(`{"xid":`), wantCode: CodeMalformedJSON},
+		{name: "missing_xid", in: line(map[string]string{"xid": "-"}), wantCode: CodeMissingField, wantField: "xid"},
+		{name: "missing_job_id", in: line(map[string]string{"job_id": "-"}), wantCode: CodeMissingField, wantField: "job_id"},
+		{name: "quantity_string", in: line(map[string]string{"quantity": `"7"`}), wantCode: CodeInvalidType, wantField: "quantity"},
+		{name: "negative_quantity", in: line(map[string]string{"quantity": `-1`}), wantCode: CodeNegativeQuantity},
+		{name: "bad_timestamp", in: line(map[string]string{"timestamp": `"2026-13-01"`}), wantCode: CodeInvalidTimestamp},
+		{name: "unknown_type", in: line(map[string]string{"event_type": `"cycle_paused"`}), wantCode: CodeUnknownEventType},
+		{name: "cycle_without_cycle_id", in: line(map[string]string{"metadata": `{"component_id":"c"}`}), wantCode: CodeMissingField, wantField: "metadata.cycle_id"},
+		{name: "cycle_without_component", in: line(map[string]string{"metadata": `{"cycle_id":"c"}`}), wantCode: CodeMissingField, wantField: "metadata.component_id"},
+		{name: "nul_in_string", in: line(map[string]string{"metadata": `{"cycle_id":"c","component_id":"p","note":"x\u0000y"}`}), wantCode: CodeInvalidValue},
+		{name: "invalid_utf8", in: append(line(map[string]string{"material": `"`}), []byte("\xff\"}")...), wantCode: CodeMalformedJSON},
+		{name: "xid_too_long", in: line(map[string]string{"xid": `"` + strings.Repeat("x", 200) + `"`}), wantCode: CodeInvalidValue, wantField: "xid"},
+		{name: "component_too_long", in: line(map[string]string{"metadata": `{"cycle_id":"c","component_id":"` + strings.Repeat("p", 200) + `"}`}), wantCode: CodeInvalidValue, wantField: "metadata.component_id"},
+		{name: "decimal_quantity", in: line(map[string]string{"quantity": `12.5`}), check: func(t *testing.T, e Event, _ []Fault) {
+			if e.Quantity != 12.5 {
+				t.Fatalf("quantity = %v", e.Quantity)
+			}
+		}},
+		{name: "offset_timestamp", in: line(map[string]string{"timestamp": `"2026-07-03T13:41:56.250+02:00"`}), check: func(t *testing.T, e Event, _ []Fault) {
+			want := time.Date(2026, 7, 3, 11, 41, 56, 250_000_000, time.UTC)
+			if !e.Timestamp.Equal(want) || e.Timestamp.Location() != time.UTC {
+				t.Fatalf("timestamp = %v", e.Timestamp)
+			}
+		}},
+		{name: "null_machine_on_machine_type", in: line(map[string]string{"machine_id": `null`}), check: func(t *testing.T, e Event, f []Fault) {
+			if e.MachineID != UnknownMachine {
+				t.Fatalf("machine = %q", e.MachineID)
+			}
+			if len(f) != 1 || f[0].Code != CodeMachineIDMissing {
+				t.Fatalf("faults = %v", f)
+			}
+		}},
+		{name: "null_machine_on_job_created", in: line(map[string]string{"machine_id": `null`, "event_type": `"job_created"`, "metadata": `{}`}), check: func(t *testing.T, e Event, f []Fault) {
+			if e.MachineID != "" || len(f) != 0 {
+				t.Fatalf("machine = %q faults = %v", e.MachineID, f)
+			}
+		}},
+		{name: "job_created_targets", in: line(map[string]string{"event_type": `"job_created"`, "metadata": `{"unit_price_estimate":147.53}`, "quantity": `182`}), check: func(t *testing.T, e Event, _ []Fault) {
+			if e.UnitPriceEstimate == nil || *e.UnitPriceEstimate != 147.53 {
+				t.Fatalf("unit price = %v", e.UnitPriceEstimate)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, faults, err := Parse(tt.in, reg)
+			if tt.wantCode != "" {
+				var pe *Error
+				if !errors.As(err, &pe) {
+					t.Fatalf("err = %v, want *Error with code %s", err, tt.wantCode)
+				}
+				if pe.Code != tt.wantCode {
+					t.Fatalf("code = %s, want %s", pe.Code, tt.wantCode)
+				}
+				if tt.wantField != "" && pe.Field != tt.wantField {
+					t.Fatalf("field = %q, want %q", pe.Field, tt.wantField)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			tt.check(t, e, faults)
+		})
+	}
+}
+
+func TestParseTargetsAndHash(t *testing.T) {
+	reg := testRegistry()
+	in := []byte(`{"xid":"evt_1","timestamp":"2026-07-03T13:41:56Z","event_type":"job_created","job_id":"job_1","target_due_at":"2026-07-12T19:31:27Z","target_quantity":182,"metadata":{}}`)
+	spaced := []byte(`{ "xid": "evt_1", "timestamp": "2026-07-03T13:41:56Z", "event_type": "job_created", "job_id": "job_1", "target_due_at": "2026-07-12T19:31:27Z", "target_quantity": 182, "metadata": {} }`)
+	a, _, err := Parse(in, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := Parse(spaced, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Hash == "" || a.Hash != b.Hash {
+		t.Fatalf("hash %q vs %q", a.Hash, b.Hash)
+	}
+	if a.TargetDueAt == nil || a.TargetQuantity == nil || *a.TargetQuantity != 182 {
+		t.Fatalf("targets = %v %v", a.TargetDueAt, a.TargetQuantity)
+	}
+	c, _, _ := Parse(line(map[string]string{"quantity": "183"}), reg)
+	d, _, _ := Parse(line(nil), reg)
+	if c.Hash == d.Hash {
+		t.Fatal("different payloads must hash differently")
+	}
+}
