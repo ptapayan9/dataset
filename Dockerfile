@@ -22,6 +22,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /out/server /app/server
 COPY --from=web /web/dist /app/web
+# The product overview, served at /overview.html next to the page.
+COPY docs/MES-overview.html /app/web/overview.html
 ENV MES_WEB_DIR=/app/web
 EXPOSE 8080
 USER nonroot:nonroot
