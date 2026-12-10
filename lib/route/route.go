@@ -6,6 +6,7 @@ package route
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -60,7 +61,7 @@ type Routes []Route
 
 // Recorder receives request metrics (lib/metrics implements it).
 type Recorder interface {
-	ObserveRequest(route string, status int, d time.Duration)
+	ObserveRequest(route string, status int, d time.Duration, bytesIn, bytesOut int64)
 	InFlight(delta float64)
 }
 
@@ -84,13 +85,27 @@ func measure(rec Recorder, pattern string, next http.Handler) http.Handler {
 		start := time.Now()
 		rec.InFlight(1)
 		defer rec.InFlight(-1)
+		body := &countingReader{ReadCloser: r.Body}
+		r.Body = body
 		sr := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(sr, r)
 		if sr.status == 0 {
 			sr.status = http.StatusOK
 		}
-		rec.ObserveRequest(pattern, sr.status, time.Since(start))
+		rec.ObserveRequest(pattern, sr.status, time.Since(start), body.n, int64(sr.bytes))
 	})
+}
+
+// countingReader counts request body bytes actually read (Content-Length may be absent).
+type countingReader struct {
+	io.ReadCloser
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // Wrap adapts a Route to http.Handler.

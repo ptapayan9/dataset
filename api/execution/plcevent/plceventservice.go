@@ -53,10 +53,17 @@ type service struct {
 	recorder  Recorder
 }
 
-// Recorder receives each request's line outcomes (lib/metrics implements it).
+// Recorder receives line outcomes and per-line stage timing (lib/metrics implements it).
 type Recorder interface {
 	ObserveIngest(model.IngestResponse)
+	ObserveStage(stage string, d time.Duration)
 }
+
+// Ingest stages timed per line.
+const (
+	stageParse = "parse"
+	stageStore = "store"
+)
 
 // NewService wires ingest to the services that own each table. rec may be nil.
 func NewService(db *datastore.DB, ev event.Service, cu customer.Service, pa part.Service, ac actor.Service,
@@ -85,14 +92,18 @@ func (s *service) Ingest(rc *reqctx.Context, body []byte, ndjson bool) (model.In
 		}
 		nonBlank++
 		lineNo := i + 1
+		parseStart := time.Now()
 		e, faults, err := Parse(line, reg)
+		s.observeStage(stageParse, parseStart)
 		if err != nil {
 			if err := s.reject(rc, &resp, lineNo, bestEffortXID(line), err, line); err != nil {
 				return model.IngestResponse{}, dbFailed(rc, err, resp)
 			}
 			continue
 		}
+		storeStart := time.Now()
 		faults, err = s.storeLine(rc, e, faults)
+		s.observeStage(stageStore, storeStart)
 		var dup errDuplicate
 		switch {
 		case errors.As(err, &dup) && dup.storedHash == e.Hash:
@@ -122,6 +133,12 @@ func (s *service) Ingest(rc *reqctx.Context, body []byte, ndjson bool) (model.In
 		slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 	)
 	return resp, nil
+}
+
+func (s *service) observeStage(stage string, start time.Time) {
+	if s.recorder != nil {
+		s.recorder.ObserveStage(stage, time.Since(start))
+	}
 }
 
 // storeLine writes one accepted line in its own transaction. Lock order is

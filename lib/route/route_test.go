@@ -115,14 +115,17 @@ func TestTypedHandler(t *testing.T) {
 }
 
 type fakeRecorder struct {
-	routes   []string
-	statuses []int
-	inFlight float64
+	routes            []string
+	statuses          []int
+	inFlight          float64
+	bytesIn, bytesOut int64
 }
 
-func (f *fakeRecorder) ObserveRequest(route string, status int, _ time.Duration) {
+func (f *fakeRecorder) ObserveRequest(route string, status int, _ time.Duration, in, out int64) {
 	f.routes = append(f.routes, route)
 	f.statuses = append(f.statuses, status)
+	f.bytesIn += in
+	f.bytesOut += out
 }
 func (f *fakeRecorder) InFlight(d float64) { f.inFlight += d }
 
@@ -161,5 +164,22 @@ func TestClientCancelIsNotAServerError(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), `"level":"ERROR"`) {
 		t.Fatalf("client cancel logged as an error: %s", logs.String())
+	}
+}
+
+func TestMountRecordsBytes(t *testing.T) {
+	rec := &fakeRecorder{}
+	mux := http.NewServeMux()
+	echo := func(rc *reqctx.Context) (any, error) {
+		b, err := io.ReadAll(rc.Request.Body)
+		return map[string]int{"n": len(b)}, err
+	}
+	route.Mount(mux, nil, discard, rec, route.Routes{{Method: "POST", Pattern: "/v1/plc/events", Handler: echo}})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/plc/events", strings.NewReader(strings.Repeat("x", 1234)))
+	req.ContentLength = -1 // chunked: bytes must be counted, not taken from the header
+	mux.ServeHTTP(w, req)
+	if rec.bytesIn != 1234 || rec.bytesOut != int64(w.Body.Len()) || rec.bytesOut == 0 {
+		t.Fatalf("bytes in %d out %d (body %d)", rec.bytesIn, rec.bytesOut, w.Body.Len())
 	}
 }

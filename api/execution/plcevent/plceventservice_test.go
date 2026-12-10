@@ -203,8 +203,18 @@ type ingestFixture struct {
 }
 
 type ingestRecorder struct {
-	mu    sync.Mutex
-	calls []model.IngestResponse
+	mu     sync.Mutex
+	calls  []model.IngestResponse
+	stages map[string]int
+}
+
+func (r *ingestRecorder) ObserveStage(stage string, _ time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stages == nil {
+		r.stages = map[string]int{}
+	}
+	r.stages[stage]++
 }
 
 func (r *ingestRecorder) ObserveIngest(resp model.IngestResponse) {
@@ -262,6 +272,10 @@ func TestIngestSummaryAndLineNumbers(t *testing.T) {
 	}
 	if len(f.rec.calls) != 1 || f.rec.calls[0].Accepted != 2 || f.rec.calls[0].Duplicates != 1 {
 		t.Fatalf("metrics saw %+v", f.rec.calls)
+	}
+	// 4 non-blank lines are parsed; the 3 that parse are stored (one turns out a duplicate).
+	if f.rec.stages["parse"] != 4 || f.rec.stages["store"] != 3 {
+		t.Fatalf("stages = %v", f.rec.stages)
 	}
 }
 

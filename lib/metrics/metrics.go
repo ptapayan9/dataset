@@ -23,8 +23,11 @@ const (
 	maxSamples = 64
 )
 
-// latencyBuckets span 1 ms to ~8 s.
-var latencyBuckets = prometheus.ExponentialBuckets(0.001, 2, 14)
+// latencyBuckets span 1 ms to ~8 s; stageBuckets span 10 µs to ~1.3 s.
+var (
+	latencyBuckets = prometheus.ExponentialBuckets(0.001, 2, 14)
+	stageBuckets   = prometheus.ExponentialBuckets(0.00001, 2, 18)
+)
 
 // Metrics records request and ingest metrics. Safe for concurrent use.
 type Metrics struct {
@@ -34,6 +37,9 @@ type Metrics struct {
 	duration *prometheus.HistogramVec
 	inFlight prometheus.Gauge
 	events   *prometheus.CounterVec
+	bytesIn  *prometheus.CounterVec
+	bytesOut *prometheus.CounterVec
+	stages   *prometheus.HistogramVec
 	start    time.Time
 
 	mu      sync.Mutex
@@ -41,8 +47,8 @@ type Metrics struct {
 }
 
 type sample struct {
-	at               time.Time
-	requests, events float64
+	at                                  time.Time
+	requests, events, bytesIn, bytesOut float64
 }
 
 // New registers the service's metrics on a fresh registry.
@@ -62,18 +68,35 @@ func New(start time.Time) *Metrics {
 		events: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Subsystem: "plc", Name: "events_total", Help: "PLC lines by result.",
 		}, []string{"result"}),
+		bytesIn: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace, Subsystem: "http", Name: "request_bytes_total", Help: "Request body bytes received, by route.",
+		}, []string{"route"}),
+		bytesOut: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace, Subsystem: "http", Name: "response_bytes_total", Help: "Response body bytes sent, by route.",
+		}, []string{"route"}),
+		stages: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: namespace, Subsystem: "plc", Name: "line_stage_duration_seconds", Help: "Per-line ingest time by stage (parse, store).",
+			Buckets: stageBuckets,
+		}, []string{"stage"}),
 		start: start,
 	}
-	m.Registry.MustRegister(m.requests, m.duration, m.inFlight, m.events,
+	m.Registry.MustRegister(m.requests, m.duration, m.inFlight, m.events, m.bytesIn, m.bytesOut, m.stages,
 		prometheus.NewGoCollector(), prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}))
 	return m
 }
 
 // ObserveRequest records one finished request. route is "METHOD /pattern",
 // a bounded set, never a raw URL.
-func (m *Metrics) ObserveRequest(route string, status int, d time.Duration) {
+func (m *Metrics) ObserveRequest(route string, status int, d time.Duration, bytesIn, bytesOut int64) {
 	m.requests.WithLabelValues(route, statusClass(status)).Inc()
 	m.duration.WithLabelValues(route).Observe(d.Seconds())
+	m.bytesIn.WithLabelValues(route).Add(float64(bytesIn))
+	m.bytesOut.WithLabelValues(route).Add(float64(bytesOut))
+}
+
+// ObserveStage records the time one line spent in an ingest stage.
+func (m *Metrics) ObserveStage(stage string, d time.Duration) {
+	m.stages.WithLabelValues(stage).Observe(d.Seconds())
 }
 
 // InFlight adjusts the in-flight gauge.
@@ -89,10 +112,11 @@ func (m *Metrics) ObserveIngest(r model.IngestResponse) {
 
 // Sample records current totals for rate calculation; call it periodically.
 func (m *Metrics) Sample(now time.Time) {
-	reqs, events := m.totals()
+	t := m.ioTotals()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.samples = append(m.samples, sample{at: now, requests: reqs, events: events})
+	m.samples = append(m.samples, sample{at: now, requests: float64(t.Requests), events: float64(t.Lines),
+		bytesIn: float64(t.BytesIn), bytesOut: float64(t.BytesOut)})
 	if len(m.samples) > maxSamples {
 		m.samples = m.samples[len(m.samples)-maxSamples:]
 	}
@@ -152,29 +176,116 @@ func (m *Metrics) Snapshot(now time.Time) model.ServiceMetrics {
 	return s
 }
 
-func (m *Metrics) totals() (requests, events float64) {
-	fams, _ := m.Registry.Gather() // see Snapshot
+// ioTotals sums requests, lines (excluding soft faults, an attribute of an
+// accepted line) and bytes since start.
+func (m *Metrics) ioTotals() model.IOTotals {
+	var t model.IOTotals
+	fams, _ := m.Registry.Gather() // in-process collectors; an error only means a partial result
 	for _, f := range fams {
 		for _, mt := range f.GetMetric() {
+			v := int64(mt.GetCounter().GetValue())
 			switch f.GetName() {
 			case "mes_http_requests_total":
-				requests += mt.GetCounter().GetValue()
+				t.Requests += v
 			case "mes_plc_events_total":
-				if label(mt, "result") != "soft_fault" { // a soft fault is an attribute of an accepted line
-					events += mt.GetCounter().GetValue()
+				if label(mt, "result") != "soft_fault" {
+					t.Lines += v
 				}
+			case "mes_http_request_bytes_total":
+				t.BytesIn += v
+			case "mes_http_response_bytes_total":
+				t.BytesOut += v
 			}
 		}
 	}
-	return requests, events
+	return t
+}
+
+// Live is the detailed view for the Software Benchmark page (DB pool and
+// runtime are added by the caller, which owns them).
+func (m *Metrics) Live(now time.Time) model.LiveMetrics {
+	fams, _ := m.Registry.Gather() // see ioTotals
+	live := model.LiveMetrics{UptimeSeconds: math.Round(now.Sub(m.start).Seconds()), Totals: m.ioTotals()}
+	routes := map[string]*model.RouteLatency{}
+	row := func(r string) *model.RouteLatency {
+		if routes[r] == nil {
+			routes[r] = &model.RouteLatency{Route: r}
+		}
+		return routes[r]
+	}
+	for _, f := range fams {
+		for _, mt := range f.GetMetric() {
+			switch f.GetName() {
+			case "mes_http_request_duration_seconds":
+				h := mt.GetHistogram()
+				r := row(label(mt, "route"))
+				r.Requests = int64(h.GetSampleCount())
+				if h.GetSampleCount() > 0 {
+					r.AvgMs = round2(h.GetSampleSum() / float64(h.GetSampleCount()) * 1000)
+				}
+				q := latency(cumulative(h))
+				r.P50Ms, r.P95Ms, r.P99Ms = q.P50, q.P95, q.P99
+			case "mes_http_requests_total":
+				if label(mt, "status") == "5xx" {
+					row(label(mt, "route")).Errors += int64(mt.GetCounter().GetValue())
+				}
+			case "mes_http_request_bytes_total":
+				row(label(mt, "route")).BytesIn = int64(mt.GetCounter().GetValue())
+			case "mes_http_response_bytes_total":
+				row(label(mt, "route")).BytesOut = int64(mt.GetCounter().GetValue())
+			case "mes_plc_line_stage_duration_seconds":
+				h := mt.GetHistogram()
+				q := latency(cumulative(h)) // milliseconds
+				st := model.StageLatency{Stage: label(mt, "stage"), Count: int64(h.GetSampleCount()),
+					P50Us: round2(q.P50 * 1000), P95Us: round2(q.P95 * 1000), P99Us: round2(q.P99 * 1000)}
+				if h.GetSampleCount() > 0 {
+					st.AvgUs = round2(h.GetSampleSum() / float64(h.GetSampleCount()) * 1e6)
+				}
+				live.Stages = append(live.Stages, st)
+			}
+		}
+	}
+	for _, r := range routes {
+		live.Routes = append(live.Routes, *r)
+	}
+	sort.Slice(live.Routes, func(a, b int) bool {
+		if live.Routes[a].Requests != live.Routes[b].Requests {
+			return live.Routes[a].Requests > live.Routes[b].Requests
+		}
+		return live.Routes[a].Route < live.Routes[b].Route
+	})
+	if live.Routes == nil {
+		live.Routes = []model.RouteLatency{}
+	}
+	if live.Stages == nil {
+		live.Stages = []model.StageLatency{}
+	}
+	live.Throughput = m.throughput(now)
+	return live
+}
+
+func cumulative(h *dto.Histogram) map[float64]uint64 {
+	out := map[float64]uint64{}
+	for _, b := range h.GetBucket() {
+		out[b.GetUpperBound()] = b.GetCumulativeCount()
+	}
+	if len(out) > 0 {
+		out[math.Inf(1)] = h.GetSampleCount()
+	}
+	return out
 }
 
 // rates compares the newest sample with the oldest one inside rateWindow.
 func (m *Metrics) rates(now time.Time) (reqPerSec, eventsPerSec float64) {
+	t := m.throughput(now)
+	return t.RequestsPerSecond, t.LinesPerSecond
+}
+
+func (m *Metrics) throughput(now time.Time) model.Throughput {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.samples) < 2 {
-		return 0, 0
+		return model.Throughput{}
 	}
 	last := m.samples[len(m.samples)-1]
 	first := last
@@ -186,9 +297,13 @@ func (m *Metrics) rates(now time.Time) (reqPerSec, eventsPerSec float64) {
 	}
 	secs := last.at.Sub(first.at).Seconds()
 	if secs <= 0 {
-		return 0, 0
+		return model.Throughput{}
 	}
-	return round2((last.requests - first.requests) / secs), round2((last.events - first.events) / secs)
+	per := func(a, b float64) float64 { return round2((b - a) / secs) }
+	return model.Throughput{
+		LinesPerSecond: per(first.events, last.events), RequestsPerSecond: per(first.requests, last.requests),
+		BytesInPerSecond: per(first.bytesIn, last.bytesIn), BytesOutPerSecond: per(first.bytesOut, last.bytesOut),
+	}
 }
 
 // latency estimates p50/p95/p99 (ms) from cumulative histogram buckets by
