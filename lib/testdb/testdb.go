@@ -63,7 +63,7 @@ func New(t *testing.T, schema string) *datastore.DB {
 		t.Fatalf("testdb: migrate: %v", err)
 	}
 	if _, err := d.Pool.Exec(ctx, `
-		TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer, benchmark_run CASCADE;
+		TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer, benchmark_run, trace CASCADE;
 		DELETE FROM actor WHERE source_id <> 'admin';`); err != nil {
 		t.Fatalf("testdb: reset: %v", err)
 	}
