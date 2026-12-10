@@ -12,9 +12,20 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ptapayan9/dataset/internal/api"
-	"github.com/ptapayan9/dataset/internal/plc"
-	"github.com/ptapayan9/dataset/internal/store"
+	"github.com/ptapayan9/dataset/api/common/health"
+	"github.com/ptapayan9/dataset/api/design/actor"
+	"github.com/ptapayan9/dataset/api/design/customer"
+	"github.com/ptapayan9/dataset/api/design/event"
+	"github.com/ptapayan9/dataset/api/design/part"
+	"github.com/ptapayan9/dataset/api/execution/order"
+	"github.com/ptapayan9/dataset/api/execution/plcevent"
+	"github.com/ptapayan9/dataset/api/quality/cycle"
+	"github.com/ptapayan9/dataset/api/quality/fault"
+	"github.com/ptapayan9/dataset/cmd/server/routes"
+	"github.com/ptapayan9/dataset/db"
+	"github.com/ptapayan9/dataset/lib/datastore"
+	"github.com/ptapayan9/dataset/lib/route"
+	"github.com/ptapayan9/dataset/model"
 )
 
 const (
@@ -43,26 +54,35 @@ func run(log *slog.Logger) error {
 
 	startCtx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
-	st, err := store.Open(startCtx, cfg.DatabaseURL, cfg.DBMaxConns, plc.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
+	ds, err := datastore.Open(startCtx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
-		return fmt.Errorf("open store: %w", err)
+		return err
 	}
-	defer st.Close()
-	reg, err := st.Registry(startCtx)
+	defer ds.Close()
+	sqlDB := ds.SQL()
+	err = db.Up(startCtx, sqlDB)
+	sqlDB.Close()
 	if err != nil {
 		return err
 	}
 
+	deps, err := wire(startCtx, ds, cfg)
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	route.Mount(mux, ds, log, routes.All(routes.Registered(deps))...)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           api.New(st, reg, log, cfg.MaxBodyBytes),
+		Handler:           mux,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("server_started", slog.String("addr", cfg.HTTPAddr), slog.Int("event_types", len(reg)))
+		log.Info("server_started", slog.String("addr", cfg.HTTPAddr))
 		errCh <- srv.ListenAndServe()
 	}()
 
@@ -80,4 +100,26 @@ func run(log *slog.Logger) error {
 		}
 	}
 	return nil
+}
+
+// wire builds every service with its dependencies, then the handlers.
+func wire(ctx context.Context, ds *datastore.DB, cfg Config) (routes.Deps, error) {
+	events, err := event.NewService(ctx, ds)
+	if err != nil {
+		return routes.Deps{}, err
+	}
+	parts := part.NewService()
+	faults := fault.NewService(ds)
+	orders := order.NewService()
+	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
+	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults)
+	// scaffold:wire
+	return routes.Deps{
+		Health:   health.NewHandler(health.NewService(ds)),
+		PLCEvent: plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
+		Order:    order.NewHandler(orders),
+		Cycle:    cycle.NewHandler(cycles),
+		Fault:    fault.NewHandler(faults),
+		// scaffold:deps-wire
+	}, nil
 }

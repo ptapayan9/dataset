@@ -11,11 +11,13 @@ import (
 	"sort"
 	"time"
 
-	"github.com/ptapayan9/dataset/internal/plc"
+	"github.com/ptapayan9/dataset/api/execution/order"
+	"github.com/ptapayan9/dataset/api/quality/cycle"
+	"github.com/ptapayan9/dataset/model"
 )
 
 // The expected cycle window the dummy data is judged against (spec: 5–15 min).
-var cycleWindow = plc.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}
+var cycleWindow = model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}
 
 const (
 	defaultActor       = "admin"
@@ -89,7 +91,7 @@ type span struct{ start, end time.Time }
 type stateChange struct {
 	at    time.Time
 	index int
-	state plc.OrderState
+	state model.OrderState
 }
 
 type outLine struct {
@@ -119,7 +121,7 @@ func Generate(in io.Reader, out io.Writer, seed int64) (Expected, error) {
 		} else {
 			exp.ConflictLines++
 		}
-		if e.EventType == string(plc.TypeCycleCompleted) {
+		if e.EventType == string(model.TypeCycleCompleted) {
 			exp.DuplicateLines++ // its generated start is identical to the first copy's
 		}
 	}
@@ -132,7 +134,7 @@ func Generate(in io.Reader, out io.Writer, seed int64) (Expected, error) {
 		e := &events[i]
 		f := first[e.EventID]
 		at := e.Timestamp
-		if e.EventType == string(plc.TypeCycleCompleted) {
+		if e.EventType == string(model.TypeCycleCompleted) {
 			sp := spans[e.EventID]
 			at = sp.end
 			start := buildStart(f, sp.start, states)
@@ -194,7 +196,7 @@ func layoutCycles(events []srcEvent, first map[string]*srcEvent, exp *Expected) 
 	perMachine := map[string][]*srcEvent{}
 	for i := range events {
 		e := &events[i]
-		if e.EventType != string(plc.TypeCycleCompleted) || first[e.EventID] != e {
+		if e.EventType != string(model.TypeCycleCompleted) || first[e.EventID] != e {
 			continue
 		}
 		perMachine[machineKey(e)] = append(perMachine[machineKey(e)], e)
@@ -216,7 +218,7 @@ func layoutCycles(events []srcEvent, first map[string]*srcEvent, exp *Expected) 
 				exp.MaxDriftSeconds[machine] = drift
 			}
 			exp.Cycles++
-			if status, _ := plc.EvaluateCycle(&sp.start, &sp.end, cycleWindow); status == plc.CyclePassed {
+			if status, _ := cycle.Evaluate(&sp.start, &sp.end, cycleWindow); status == model.CyclePassed {
 				exp.Passed++
 			} else {
 				exp.Failed++
@@ -235,13 +237,13 @@ func stateTimeline(events []srcEvent, first map[string]*srcEvent) map[string][]s
 		if first[e.EventID] != e {
 			continue
 		}
-		pe := plc.Event{Type: plc.EventType(e.EventType), Metadata: map[string]any{}}
+		pe := model.Event{Type: model.EventType(e.EventType), Metadata: map[string]any{}}
 		if g, ok := e.Metadata["good_quantity"].(json.Number); ok {
 			if v, err := g.Float64(); err == nil {
 				pe.Metadata["good_quantity"] = v
 			}
 		}
-		if st, ok := plc.NextState(pe); ok {
+		if st, ok := order.NextState(pe); ok {
 			timeline[e.JobID] = append(timeline[e.JobID], stateChange{at: e.Timestamp, index: e.index, state: st})
 		}
 	}
@@ -252,7 +254,7 @@ func stateTimeline(events []srcEvent, first map[string]*srcEvent) map[string][]s
 }
 
 func stateAt(states map[string][]stateChange, job string, at time.Time) string {
-	var st plc.OrderState
+	var st model.OrderState
 	for _, c := range states[job] {
 		if c.at.After(at) {
 			break
@@ -281,7 +283,7 @@ func buildEvent(e *srcEvent, at time.Time, states map[string][]stateChange, seed
 		}
 		ev.Customer.Priority = p
 	}
-	if e.EventType == string(plc.TypeCycleCompleted) {
+	if e.EventType == string(model.TypeCycleCompleted) {
 		meta["cycle_id"] = cycleIDPrefix + e.EventID
 		meta["component_id"] = componentID(e)
 		d := cycleTime(e)
@@ -295,7 +297,7 @@ func buildEvent(e *srcEvent, at time.Time, states map[string][]stateChange, seed
 
 func buildStart(e *srcEvent, at time.Time, states map[string][]stateChange) outEvent {
 	ev := baseEvent(e, e.EventID+startSuffix, at, states)
-	ev.EventType = string(plc.TypeCycleStart)
+	ev.EventType = string(model.TypeCycleStart)
 	ev.Quantity = "0"
 	meta := map[string]any{"cycle_id": cycleIDPrefix + e.EventID, "component_id": componentID(e)}
 	if tool, ok := e.Metadata["tool_id"]; ok {
