@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ptapayan9/dataset/api/execution/order"
@@ -288,7 +289,7 @@ func buildEvent(e *srcEvent, at time.Time, states map[string][]stateChange, seed
 		meta["component_id"] = componentID(e)
 		d := cycleTime(e)
 		if d < cycleWindow.Min || d > cycleWindow.Max {
-			meta["failure"] = failureBreakdown(e.EventID, int(d.Seconds()), seed)
+			meta["failure"] = failureBreakdown(e, at, int(d.Seconds()), seed)
 		}
 	}
 	ev.Metadata = meta
@@ -353,9 +354,11 @@ func componentID(e *srcEvent) string {
 }
 
 // failureBreakdown splits a failed cycle's seconds over the buckets; the
-// largest bucket names the reason. Seeded per event, so output is reproducible.
-func failureBreakdown(xid string, seconds int, seed int64) map[string]any {
-	rng := rand.New(rand.NewPCG(uint64(seed), fnv64(xid)))
+// largest bucket names the reason. It also lays the buckets out as contiguous
+// phases from the cycle's start, each with the details and alarms a PLC could
+// report for that phase. Seeded per event, so output is reproducible.
+func failureBreakdown(e *srcEvent, end time.Time, seconds int, seed int64) map[string]any {
+	rng := rand.New(rand.NewPCG(uint64(seed), fnv64(e.EventID)))
 	dominant := rng.IntN(len(failureBuckets))
 	weights := make([]float64, len(failureBuckets))
 	var total float64
@@ -367,22 +370,131 @@ func failureBreakdown(xid string, seconds int, seed int64) map[string]any {
 		}
 		total += weights[i]
 	}
-	breakdown := map[string]any{}
+	split := map[string]int{}
 	assigned := 0
 	for i, b := range failureBuckets {
 		if i == dominant {
 			continue
 		}
 		v := int(float64(seconds) * weights[i] / total)
-		breakdown[b] = v
+		split[b] = v
 		assigned += v
 	}
-	breakdown[failureBuckets[dominant]] = seconds - assigned
+	split[failureBuckets[dominant]] = seconds - assigned
+
+	breakdown := map[string]any{}
+	for k, v := range split {
+		breakdown[k] = v
+	}
 	return map[string]any{
 		"reason_code":       failureBuckets[dominant] + "_overrun",
 		"breakdown_seconds": breakdown,
+		"phases":            phases(rng, e, end.Add(-time.Duration(seconds)*time.Second), split, failureBuckets[dominant]),
 	}
 }
+
+// phaseOrder is the order phases happen in during a cycle.
+var phaseOrder = []string{"setup", "tool_change", "material_wait", "cure", "operator_wait"}
+
+// alarmCatalog is what a PLC raises per phase (code, message).
+var alarmCatalog = map[string][][2]string{
+	"setup":         {{"SU-031", "program revision mismatch"}, {"SU-044", "first-part check out of tolerance"}},
+	"tool_change":   {{"TC-204", "tool clamp retry"}, {"TC-311", "tool not staged at crib"}},
+	"material_wait": {{"MW-020", "material not staged"}, {"MW-052", "lot on quality hold"}},
+	"cure":          {{"CU-118", "temperature below setpoint"}, {"CU-140", "pressure drift"}},
+	"operator_wait": {{"OP-005", "no operator logged in"}, {"OP-017", "operator at another station"}},
+}
+
+func phases(rng *rand.Rand, e *srcEvent, start time.Time, split map[string]int, dominant string) []any {
+	out := make([]any, 0, len(phaseOrder))
+	cursor := start
+	operator := fmt.Sprintf("op_%02d", 1+rng.IntN(24))
+	for _, name := range phaseOrder {
+		secs := split[name]
+		end := cursor.Add(time.Duration(secs) * time.Second)
+		isDominant := name == dominant
+		out = append(out, map[string]any{
+			"phase":      name,
+			"started_at": cursor.UTC().Format(time.RFC3339),
+			"ended_at":   end.UTC().Format(time.RFC3339),
+			"seconds":    secs,
+			"details":    phaseDetails(rng, e, name, cursor, end, secs, isDominant, operator),
+			"alarms":     phaseAlarms(rng, name, cursor, secs, isDominant),
+		})
+		cursor = end
+	}
+	return out
+}
+
+func phaseDetails(rng *rand.Rand, e *srcEvent, name string, start, end time.Time, secs int, dominant bool, operator string) map[string]any {
+	pick := func(xs ...string) string { return xs[rng.IntN(len(xs))] }
+	share := func(lo, hi float64) int { return int(float64(secs) * (lo + rng.Float64()*(hi-lo))) }
+	switch name {
+	case "setup":
+		check := "pass"
+		if dominant && rng.IntN(2) == 0 {
+			check = "fail"
+		}
+		return map[string]any{"program": "P-" + strings.TrimPrefix(e.PartID, "part_") + "-" + fmt.Sprint(1+rng.IntN(9)),
+			"operator_id": operator, "first_part_check": check}
+	case "tool_change":
+		oldTool, _ := e.Metadata["tool_id"].(string)
+		if oldTool == "" {
+			oldTool = fmt.Sprintf("tool_%02d", 1+rng.IntN(40))
+		}
+		reason, wait := "planned", share(0.05, 0.2)
+		if dominant {
+			reason, wait = pick("worn", "broken", "worn"), share(0.4, 0.7)
+		}
+		return map[string]any{"old_tool": oldTool, "new_tool": fmt.Sprintf("tool_%02d", 1+rng.IntN(40)), "reason": reason,
+			"tool_cycles_used": 50 + rng.IntN(550), "tool_wait_seconds": wait}
+	case "material_wait":
+		return map[string]any{"lot_id": fmt.Sprintf("LOT-%06d", rng.IntN(1_000_000)), "material": e.Material,
+			"source":       pick("kitting", "warehouse", "forklift"),
+			"requested_at": start.UTC().Format(time.RFC3339), "delivered_at": end.UTC().Format(time.RFC3339)}
+	case "cure":
+		const setTemp, setPressure = 180.0, 7.0
+		drop, pdrop := rng.Float64()*2, rng.Float64()*0.2
+		if dominant {
+			drop, pdrop = 4+rng.Float64()*8, 0.3+rng.Float64()*0.6
+		}
+		return map[string]any{"temp_setpoint_c": setTemp, "temp_actual_c": round1(setTemp - drop),
+			"pressure_setpoint_bar": setPressure, "pressure_actual_bar": round1(setPressure - pdrop), "ramp_seconds": share(0.2, 0.5)}
+	default: // operator_wait
+		reason := pick("handoff", "break", "other_station", "training")
+		return map[string]any{"operator_id": operator, "shift": shiftAt(start), "reason": reason}
+	}
+}
+
+func phaseAlarms(rng *rand.Rand, name string, start time.Time, secs int, dominant bool) []any {
+	n := 0
+	switch {
+	case dominant:
+		n = 1 + rng.IntN(3)
+	case rng.IntN(100) < 15:
+		n = 1
+	}
+	alarms := make([]any, 0, n)
+	for range n {
+		a := alarmCatalog[name][rng.IntN(len(alarmCatalog[name]))]
+		at := start.Add(time.Duration(rng.IntN(max(secs, 1))) * time.Second)
+		alarms = append(alarms, map[string]any{"code": a[0], "message": a[1], "at": at.UTC().Format(time.RFC3339)})
+	}
+	return alarms
+}
+
+// shiftAt maps a time to shift A (06–14), B (14–22) or C (22–06) UTC.
+func shiftAt(t time.Time) string {
+	switch h := t.UTC().Hour(); {
+	case h >= 6 && h < 14:
+		return "A"
+	case h >= 14 && h < 22:
+		return "B"
+	}
+	return "C"
+}
+
+func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
 
 func fnv32(s string) uint32 {
 	h := fnv.New32a()
