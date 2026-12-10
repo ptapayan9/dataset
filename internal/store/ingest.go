@@ -2,23 +2,13 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/rs/xid"
 
 	"github.com/ptapayan9/dataset/internal/plc"
 	"github.com/ptapayan9/dataset/lib/reqctx"
 )
-
-type lockedOrder struct {
-	id          string
-	customerID  *string
-	partID      *string
-	lastEventAt *time.Time
-}
 
 // IngestLine stores one validated PLC line in a single transaction. The order
 // row is locked for the duration, so concurrent lines for the same job apply
@@ -56,34 +46,28 @@ func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, f
 		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
 
-	order, err := lockOrder(ctx, tx, e.JobID, customerID, partID, createdBy)
+	order, err := s.orders.Lock(rc, e.JobID, customerID, partID, createdBy)
 	if err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: order: %w", e.XID, err)
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
-
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO manufacturing_order_event
-			(id, source_id, order_id, event, machine_id, actor_id, quantity, occurred_at, payload, payload_hash, created_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11)
-		ON CONFLICT (source_id) DO NOTHING`,
-		xid.New().String(), e.XID, order.id, eventID, e.MachineID, actorID, e.Quantity, e.Timestamp, e.Raw, e.Hash, createdBy)
+	inserted, storedHash, err := s.orders.RecordEvent(rc, order, eventID, actorID, e, createdBy)
 	if err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: insert event: %w", e.XID, err)
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return s.handleDuplicate(ctx, tx, requestID, e)
+	if !inserted {
+		return s.handleDuplicate(ctx, tx, requestID, e, storedHash)
 	}
-
-	faults = append(faults, mismatchFaults(e, order, customerID, partID)...)
-	if err := applyOrderChanges(ctx, tx, e, order, eventID, customerID, partID); err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: update order: %w", e.XID, err)
+	applyFaults, err := s.orders.Apply(rc, order, e, eventID, customerID, partID)
+	if err != nil {
+		return LineResult{}, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
+	faults = append(faults, applyFaults...)
 	if e.Type == plc.TypeCycleStart || e.Type == plc.TypeCycleCompleted {
 		parentPartID := partID
 		if parentPartID == nil {
-			parentPartID = order.partID
+			parentPartID = order.PartID
 		}
-		cycleFaults, err := s.upsertCycle(ctx, tx, order.id, parentPartID, e, createdBy)
+		cycleFaults, err := s.upsertCycle(ctx, tx, order.ID, parentPartID, e, createdBy)
 		if err != nil {
 			return LineResult{}, fmt.Errorf("ingest %s: cycle: %w", e.XID, err)
 		}
@@ -109,11 +93,7 @@ func (s *Store) RecordRejected(ctx context.Context, requestID, sourceID string, 
 	return nil
 }
 
-func (s *Store) handleDuplicate(ctx context.Context, tx pgx.Tx, requestID string, e plc.Event) (LineResult, error) {
-	var storedHash string
-	if err := tx.QueryRow(ctx, `SELECT payload_hash FROM manufacturing_order_event WHERE source_id = $1`, e.XID).Scan(&storedHash); err != nil {
-		return LineResult{}, fmt.Errorf("ingest %s: load duplicate: %w", e.XID, err)
-	}
+func (s *Store) handleDuplicate(ctx context.Context, tx pgx.Tx, requestID string, e plc.Event, storedHash string) (LineResult, error) {
 	if err := tx.Rollback(ctx); err != nil {
 		return LineResult{}, fmt.Errorf("ingest %s: rollback: %w", e.XID, err)
 	}
@@ -124,78 +104,4 @@ func (s *Store) handleDuplicate(ctx context.Context, tx pgx.Tx, requestID string
 		return LineResult{}, err
 	}
 	return LineResult{}, &plc.Error{Code: plc.CodeDuplicateConflict, Field: "xid"}
-}
-
-// lockOrder returns the order row for jobID, creating a placeholder if this is
-// the first event seen for the job, and holds a row lock until commit.
-func lockOrder(ctx context.Context, tx pgx.Tx, jobID string, customerID, partID *string, createdBy string) (lockedOrder, error) {
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO manufacturing_order (id, source_id, customer_id, part_id, created_by)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (source_id) DO NOTHING`,
-		xid.New().String(), jobID, customerID, partID, createdBy); err != nil {
-		return lockedOrder{}, err
-	}
-	var o lockedOrder
-	err := tx.QueryRow(ctx, `SELECT id, customer_id, part_id, last_event_at FROM manufacturing_order WHERE source_id = $1 FOR UPDATE`, jobID).
-		Scan(&o.id, &o.customerID, &o.partID, &o.lastEventAt)
-	return o, err
-}
-
-func mismatchFaults(e plc.Event, o lockedOrder, customerID, partID *string) []plc.Fault {
-	var faults []plc.Fault
-	if partID != nil && o.partID != nil && *partID != *o.partID {
-		faults = append(faults, plc.Fault{Code: plc.CodePartMismatch, Detail: fmt.Sprintf("event part %s differs from order %s", e.PartID, e.JobID)})
-	}
-	if customerID != nil && o.customerID != nil && *customerID != *o.customerID {
-		faults = append(faults, plc.Fault{Code: plc.CodeCustomerMismatch, Detail: fmt.Sprintf("event customer %s differs from order %s", e.CustomerID, e.JobID)})
-	}
-	return faults
-}
-
-func applyOrderChanges(ctx context.Context, tx pgx.Tx, e plc.Event, o lockedOrder, eventID string, customerID, partID *string) error {
-	if e.Type == plc.TypeJobCreated {
-		meta, err := orderMetadata(e)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE manufacturing_order SET
-				customer_id = COALESCE(customer_id, $2), part_id = COALESCE(part_id, $3),
-				target_due = $4, target_quantity = $5, unit_price_estimate = $6, metadata = metadata || $7
-			WHERE id = $1`,
-			o.id, customerID, partID, e.TargetDueAt, e.TargetQuantity, e.UnitPriceEstimate, meta); err != nil {
-			return err
-		}
-	} else if (o.customerID == nil && customerID != nil) || (o.partID == nil && partID != nil) {
-		// Placeholder created by an event without customer/part: fill in from this one.
-		if _, err := tx.Exec(ctx, `UPDATE manufacturing_order SET customer_id = COALESCE(customer_id, $2), part_id = COALESCE(part_id, $3) WHERE id = $1`,
-			o.id, customerID, partID); err != nil {
-			return err
-		}
-	}
-
-	state, changes := plc.NextState(e)
-	if !changes || (o.lastEventAt != nil && e.Timestamp.Before(*o.lastEventAt)) {
-		return nil // informational, or late: stored as history, never moves state back
-	}
-	_, err := tx.Exec(ctx, `UPDATE manufacturing_order SET state = $2, last_event = $3, last_event_at = $4 WHERE id = $1`,
-		o.id, string(state), eventID, e.Timestamp)
-	return err
-}
-
-// orderMetadata is the job_created metadata blob: customer priority/facility
-// plus the PLC's metadata, minus fields that have their own columns.
-func orderMetadata(e plc.Event) ([]byte, error) {
-	meta := make(map[string]any, len(e.Metadata)+2)
-	for k, v := range e.Metadata {
-		meta[k] = v
-	}
-	delete(meta, "unit_price_estimate")
-	if e.Customer.Priority != "" {
-		meta["priority"] = e.Customer.Priority
-	}
-	if e.Customer.Facility != "" {
-		meta["facility"] = e.Customer.Facility
-	}
-	return json.Marshal(meta)
 }

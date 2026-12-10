@@ -1,8 +1,6 @@
 package store
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"time"
 )
@@ -25,26 +23,6 @@ func seedCycles(t *testing.T, s *Store) {
 	add("cyc_b", "press_01", 12, true, "job_1")
 	add("cyc_c", "press_01", 20, true, "job_2")
 	add("cyc_d", "press_02", 0, false, "job_2")
-}
-
-func TestGetOrder(t *testing.T) {
-	s := newTestStore(t)
-	seedCycles(t, s)
-	ctx := context.Background()
-	if _, err := s.GetOrder(ctx, "job_missing"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
-	}
-	o, err := s.GetOrder(ctx, "job_2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o.JobID != "job_2" || len(o.Events) != 3 || len(o.Components) != 1 {
-		t.Fatalf("order = %+v", o)
-	}
-	c := o.Components[0]
-	if c.ComponentID != "part_1-c01" || c.Failed != 1 || c.Open != 1 || c.Passed != 0 {
-		t.Fatalf("component = %+v", c)
-	}
 }
 
 func cycleStart(xid, cycleID, component string, ts time.Time) map[string]any {

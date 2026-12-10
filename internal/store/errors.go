@@ -1,6 +1,6 @@
 package store
 
-import "errors"
+import "github.com/ptapayan9/dataset/lib/errorhandler"
 
-// ErrNotFound is returned when a requested order does not exist.
-var ErrNotFound = errors.New("store: not found")
+// ErrNotFound is returned when a requested order does not exist (bridge, MES-2).
+var ErrNotFound = errorhandler.ErrNotFound

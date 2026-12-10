@@ -17,6 +17,8 @@ const (
 	defaultDSN  = "postgres://mes:mes@localhost:5432/mes_test?sslmode=disable"
 	openTimeout = 15 * time.Second
 	maxConns    = 30
+	// schemaPrefix keeps test schemas apart from real ones and from SQL keywords.
+	schemaPrefix = "t_"
 )
 
 var validSchema = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -29,6 +31,7 @@ func New(t *testing.T, schema string) *datastore.DB {
 	if !validSchema.MatchString(schema) {
 		t.Fatalf("testdb: invalid schema name %q", schema)
 	}
+	schema = schemaPrefix + schema // prefix avoids reserved words such as "order"
 	dsn := os.Getenv("MES_TEST_DATABASE_URL")
 	if dsn == "" {
 		dsn = defaultDSN

@@ -114,59 +114,6 @@ func jobCreated(xid, ts string) map[string]any {
 	}
 }
 
-func TestIngestJobCreated(t *testing.T) {
-	s := newTestStore(t)
-	r := mustIngest(t, s, jobCreated("evt_1", at(0)))
-	if r.Outcome != OutcomeAccepted {
-		t.Fatalf("outcome = %s", r.Outcome)
-	}
-	o := getOrder(t, s, "job_1")
-	if o.state != "WIP" || o.lastEvent != "job_created" || o.targetQty == nil || *o.targetQty != 182 || o.targetDue == nil {
-		t.Fatalf("order = %+v", o)
-	}
-	if n := count(t, s, `SELECT count(*) FROM manufacturing_order_event`); n != 1 {
-		t.Fatalf("history rows = %d", n)
-	}
-}
-
-func TestIngestOrphanThenJobCreated(t *testing.T) {
-	s := newTestStore(t)
-	mustIngest(t, s, map[string]any{"xid": "evt_2", "timestamp": at(10), "event_type": "tool_ready"})
-	o := getOrder(t, s, "job_1")
-	if o.state != "WIP" || o.targetQty != nil {
-		t.Fatalf("after orphan: %+v", o)
-	}
-	mustIngest(t, s, jobCreated("evt_1", at(0)))
-	o = getOrder(t, s, "job_1")
-	if o.state != "WIP" || o.lastEvent != "tool_ready" || o.targetQty == nil || *o.targetQty != 182 {
-		t.Fatalf("after job_created: %+v", o)
-	}
-}
-
-func TestIngestLateEventDoesNotMoveState(t *testing.T) {
-	s := newTestStore(t)
-	mustIngest(t, s, map[string]any{"xid": "evt_2", "timestamp": at(20), "event_type": "job_completed", "machine_id": nil,
-		"metadata": map[string]any{"good_quantity": 9, "scrap_quantity": 1}})
-	mustIngest(t, s, map[string]any{"xid": "evt_1", "timestamp": at(10), "event_type": "job_blocked",
-		"metadata": map[string]any{"reason": "material"}})
-	o := getOrder(t, s, "job_1")
-	if o.state != "COMPLETED" || o.lastEvent != "job_completed" {
-		t.Fatalf("order = %+v", o)
-	}
-	if n := count(t, s, `SELECT count(*) FROM manufacturing_order_event`); n != 2 {
-		t.Fatalf("history rows = %d", n)
-	}
-}
-
-func TestIngestInformationalEventDoesNotMoveState(t *testing.T) {
-	s := newTestStore(t)
-	mustIngest(t, s, map[string]any{"xid": "evt_1", "timestamp": at(0), "event_type": "job_blocked", "metadata": map[string]any{"reason": "x"}})
-	mustIngest(t, s, map[string]any{"xid": "evt_2", "timestamp": at(5), "event_type": "shift_handoff", "machine_id": nil})
-	if o := getOrder(t, s, "job_1"); o.state != "HOLD_NC" || o.lastEvent != "job_blocked" {
-		t.Fatalf("order = %+v", o)
-	}
-}
-
 func TestIngestDuplicate(t *testing.T) {
 	s := newTestStore(t)
 	ev := map[string]any{"xid": "evt_1", "timestamp": at(0), "event_type": "tool_ready"}
@@ -186,20 +133,6 @@ func TestIngestDuplicate(t *testing.T) {
 	}
 	if n := count(t, s, `SELECT count(*) FROM ingest_fault WHERE code = $1 AND source_id = 'evt_1'`, string(plc.CodeDuplicateConflict)); n != 1 {
 		t.Fatalf("conflict fault rows = %d", n)
-	}
-}
-
-func TestIngestPartMismatch(t *testing.T) {
-	s := newTestStore(t)
-	mustIngest(t, s, jobCreated("evt_1", at(0)))
-	r := mustIngest(t, s, map[string]any{"xid": "evt_2", "timestamp": at(5), "event_type": "tool_ready", "part_id": "part_other"})
-	if !hasFault(r.Faults, plc.CodePartMismatch) {
-		t.Fatalf("faults = %v", r.Faults)
-	}
-	// An event that leaves part/customer empty is not a mismatch.
-	r = mustIngest(t, s, map[string]any{"xid": "evt_3", "timestamp": at(6), "event_type": "tool_ready", "part_id": nil, "customer_id": nil})
-	if len(r.Faults) != 0 {
-		t.Fatalf("faults = %v", r.Faults)
 	}
 }
 
