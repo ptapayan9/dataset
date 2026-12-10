@@ -42,23 +42,80 @@ a { color: inherit; }
 .pill { justify-self: end; padding: 10px 18px; border-radius: 8px; background: var(--card); color: var(--ink);
   font-weight: 600; font-size: 15px; text-decoration: none; }
 
-/* Hero */
-.hero { min-height: min(calc(100vh - 80px), 1100px); display: flex; flex-direction: column; justify-content: space-between; padding: 0 var(--pad) var(--pad); }
-.hero h1 { margin: clamp(80px, 16vh, 180px) 0 0; text-align: center; font-stretch: 125%; font-weight: 400; color: var(--ink);
-  font-size: clamp(44px, 7.4vw, 150px); line-height: .98; letter-spacing: -.02em; }
-.hero .sub { max-width: 860px; margin: 36px auto 0; text-align: center; font-size: clamp(16px, 1.3vw, 21px); color: var(--muted); }
-.hero-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; margin-top: clamp(64px, 10vh, 140px); }
-.scroll { color: var(--muted); text-decoration: underline; text-underline-offset: 6px; text-decoration-color: var(--faint); }
-.cards { display: flex; gap: 48px; }
-.card { width: min(360px, 40vw); padding: 24px; min-height: 180px; display: flex; flex-direction: column; justify-content: space-between; font-size: 17px; line-height: 1.45; }
-.card.light { background: var(--card); color: var(--muted); }
-.card.light b { color: var(--ink); font-weight: 500; }
-.card.dark { background: var(--dark); color: #a9abae; }
-.card.dark b { color: #fff; font-weight: 500; }
-.card .more { margin-top: 28px; text-decoration: underline; text-underline-offset: 6px; text-decoration-color: currentColor; }
+
+/* Architecture diagram */
+.arch { display: grid; grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1.7fr) 170px minmax(0, 1fr);
+  grid-template-rows: repeat(3, auto); gap: 18px 0; margin-top: 48px; align-items: stretch; }
+.node { padding: 22px 24px; background: var(--card); border-radius: 4px; display: flex; flex-direction: column; gap: 8px; }
+.node h4 { margin: 0; color: var(--ink); font-weight: 600; font-size: 17px; }
+.node p { margin: 0; font-size: 14px; color: var(--muted); }
+.node .tag { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.node.dark { background: var(--dark); color: #a9abae; }
+.node.dark h4 { color: #fff; }
+.node.dark .tag { color: #8c8e92; }
+.svc { grid-column: 3; grid-row: 1 / span 3; padding: 26px; }
+.layers { display: grid; gap: 8px; margin-top: 6px; }
+.layer { display: grid; grid-template-columns: 120px 1fr; gap: 14px; align-items: baseline; padding: 12px 14px; background: #26282b; border-radius: 3px; font-size: 14px; }
+.layer b { color: #fff; font-weight: 600; }
+.layer span { color: #b9bbbe; }
+.pkgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pkgs span { padding: 3px 9px; border-radius: 999px; background: #2f3134; color: #d6d7d9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.side div { padding: 12px 14px; border: 1px solid #3a3c40; border-radius: 3px; font-size: 13px; color: #b9bbbe; }
+.side b { display: block; color: #fff; font-weight: 600; margin-bottom: 2px; }
+.link { display: flex; flex-direction: column; justify-content: center; align-items: stretch; padding: 0 14px; font-size: 12.5px; color: var(--muted); text-align: center; gap: 6px; }
+.link .line { position: relative; height: 1px; background: var(--ink); }
+.link .line::after { content: ""; position: absolute; right: -1px; top: -4px; border: 4.5px solid transparent; border-left: 7px solid var(--ink); border-right: 0; }
+.link.back .line::after { right: auto; left: -1px; border-left: 0; border-right: 7px solid var(--ink); }
+.link code { color: var(--ink); font-size: 12px; }
+.db ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.db li { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--body); }
+.db li em { font-style: normal; color: var(--faint); font-family: inherit; }
+.arch-notes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 40px; border-top: 1px solid var(--line); }
+.arch-notes div { padding: 22px 28px 0 0; font-size: 15px; color: var(--muted); }
+.arch-notes div + div { padding-left: 28px; border-left: 1px solid var(--line); }
+.arch-notes b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 6px; }
+@media (max-width: 1000px) {
+  .arch { grid-template-columns: 1fr; }
+  .arch > * { grid-column: 1 !important; grid-row: auto !important; }
+  .link { padding: 4px 0; }
+  .arch-notes { grid-template-columns: 1fr 1fr; }
+}
+
+
+/* Ingestion */
+.ingest { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .9fr); gap: 24px; margin-top: 48px; align-items: stretch; }
+.codecard { background: var(--dark); color: #a9abae; padding: 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.codecard .tag { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #8c8e92; }
+.codecard h4 { margin: 0; color: #fff; font-weight: 600; font-size: 17px; }
+.codecard pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.65; color: #e9e9e9; }
+.codecard pre .k { color: #9ec1ff; }
+.codecard pre .c { color: #7d7f83; }
+.codecard pre .h { color: #c9c9c9; }
+.rules { background: var(--card); padding: 24px; }
+.rules .tag { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.rules h4 { margin: 8px 0 4px; color: var(--ink); font-weight: 600; font-size: 17px; }
+.rules ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.rules li { font-size: 14px; color: var(--muted); }
+.rules li b { display: block; color: var(--ink); font-weight: 600; font-size: 14px; }
+.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 56px; border-top: 1px solid var(--ink); }
+.step { padding: 22px 22px 26px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.step + .step { padding-left: 22px; border-left: 1px solid var(--line); }
+.step:nth-child(5n + 1) { padding-left: 0; border-left: none; }
+.step .no { font-stretch: 125%; color: var(--ink); font-size: 30px; line-height: 1; }
+.step .span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); background: var(--card); padding: 2px 8px; border-radius: 3px; align-self: flex-start; }
+.step p { margin: 0; font-size: 14px; color: var(--muted); }
+.step .fail { margin-top: auto; padding-top: 6px; font-size: 13px; color: var(--body); }
+.step .fail .code { font-size: 11.5px; }
+@media (max-width: 1000px) {
+  .ingest { grid-template-columns: 1fr; }
+  .steps { grid-template-columns: 1fr 1fr; }
+  .step:nth-child(n) { padding-left: 0; border-left: none; }
+}
 
 /* Sections */
 section { padding: calc(var(--pad) * 2) var(--pad) var(--pad); border-top: 1px solid var(--line); }
+section:first-of-type { border-top: none; padding-top: var(--pad); }
 .eyebrow { font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 h2 { margin: 18px 0 0; font-stretch: 125%; font-weight: 400; color: var(--ink); font-size: clamp(34px, 4.4vw, 84px); line-height: 1.02; letter-spacing: -.015em; max-width: 18ch; }
 .lede { max-width: 820px; margin: 28px 0 0; font-size: clamp(17px, 1.25vw, 21px); color: var(--body); }
@@ -113,9 +170,6 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px
 @media (max-width: 1000px) {
   .nav { display: none; }
   .top { grid-template-columns: 1fr auto; }
-  .cards { flex-direction: column; gap: 16px; }
-  .card { width: 100%; }
-  .hero-foot { flex-direction: column; align-items: stretch; }
   .features, .features.three, .stats, .grid { grid-template-columns: 1fr 1fr; }
   .split, .split.flip { grid-template-columns: 1fr; }
   .split .text { position: static; }
@@ -126,8 +180,10 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px
 <body>
 
 <header class="top">
-  <a class="mark" href="#top">MES</a>
+  <a class="mark" href="#architecture">MES</a>
   <nav class="nav">
+    <a href="#architecture">Architecture</a>
+    <a href="#ingestion">Ingestion</a>
     <a href="#overview">Overview</a>
     <a href="#cycles">Cycle Observability</a>
     <a href="#benchmark">Software Benchmark</a>
@@ -137,28 +193,165 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px
   <a class="pill" href="#run">Run it locally</a>
 </header>
 
-<div class="hero" id="top">
-  <div>
-    <h1>Every cycle,<br>every PLC line</h1>
-    <p class="sub">A manufacturing execution system that takes in what the presses report, judges every component
-      cycle against its 5–15 minute window, and shows exactly why the slow ones were slow.</p>
-  </div>
-  <div class="hero-foot">
-    <a class="scroll" href="#overview">Scroll to see each view</a>
-    <div class="cards">
-      <div class="card light">
-        <div><b>12,949 cycles judged</b> from 32,484 PLC events sent by six presses at once, with 24% inside
-          the 5–15 minute window.</div>
-        <a class="more" href="#cycles">See Cycle Observability</a>
+<section id="architecture">
+  <div class="eyebrow">Architecture</div>
+  <h2 class="wide">How it fits together</h2>
+  <p class="lede">PLCs post events to one Go service. It checks each event against the master data, stores it in
+    Postgres, judges the cycles, and records a trace and metrics for every line. The web page and Prometheus read
+    the results.</p>
+  <div class="arch">
+    <div class="node" style="grid-column:1;grid-row:1">
+      <span class="tag">Sources</span><h4>PLCs · Mock PLC</h4>
+      <p>One sender per press. Single events, cycles, or full replays tagged with a run ID.</p>
+    </div>
+    <div class="link" style="grid-column:2;grid-row:1"><code>POST /v1/plc/events</code><div class="line"></div><span>JSON or NDJSON batches</span></div>
+
+    <div class="node" style="grid-column:1;grid-row:2">
+      <span class="tag">Reference data</span><h4>ERP / PLM export</h4>
+      <p>Customers, parts and their components: the master data every event is checked against.</p>
+    </div>
+    <div class="link" style="grid-column:2;grid-row:2"><code>POST /v1/master</code><div class="line"></div><span>idempotent load</span></div>
+
+    <div class="node" style="grid-column:1;grid-row:3">
+      <span class="tag">Users</span><h4>Web page</h4>
+      <p>React page with Cycle Observability, Software Benchmark and Tracing, using a client generated from the API spec.</p>
+    </div>
+    <div class="link back" style="grid-column:2;grid-row:3"><code>GET /v1/*</code><div class="line"></div><span>JSON, refreshed every 5 s</span></div>
+
+    <div class="node dark svc">
+      <span class="tag">MES service · Go</span><h4>One binary, layered by domain</h4>
+      <div class="layers">
+        <div class="layer"><b>Router</b><span>Request ID, run ID, metrics, read transaction, error codes to HTTP status</span></div>
+        <div class="layer"><b>Handlers</b><span>Thin HTTP per entity: parse the request, call the service, return JSON</span></div>
+        <div class="layer"><b>Services</b><span>Validation, master-data checks, job state, cycle pairing and the 5–15 min judgement</span></div>
+        <div class="layer"><b>Stores</b><span>Plain SQL; each table has exactly one owner</span></div>
       </div>
-      <div class="card dark">
-        <div><b>Every line traced.</b> Unknown parts, malformed messages and duplicates are caught, kept
-          and explained down to the step that failed.</div>
-        <a class="more" href="#tracing">See Tracing</a>
+      <div class="pkgs">
+        <span>plcevent</span><span>order</span><span>cycle</span><span>fault</span><span>analytics</span>
+        <span>tracing</span><span>benchmark</span><span>masterdata</span><span>part</span><span>customer</span><span>health</span>
+      </div>
+      <div class="side">
+        <div><b>One transaction per line</b>A bad line never fails the batch; order locks stay short.</div>
+        <div><b>Tracing recorder</b>A span per step, written in the background in batches. Never blocks ingest.</div>
+        <div><b>Metrics</b>Rate, errors, latency, bytes, and parse versus store time.</div>
+        <div><b>Benchmark stack</b>A second ingest pipeline on a scratch schema for capacity tests.</div>
       </div>
     </div>
+
+    <div class="link" style="grid-column:4;grid-row:1 / span 2"><code>SQL · COPY</code><div class="line"></div><span>pgx pool, migrations via goose</span></div>
+    <div class="node db" style="grid-column:5;grid-row:1 / span 2">
+      <span class="tag">Storage</span><h4>Postgres</h4>
+      <ul>
+        <li>manufacturing_order <em>— job state</em></li>
+        <li>manufacturing_order_event <em>— history</em></li>
+        <li>cycle <em>— start, finish, verdict, phases</em></li>
+        <li>part · customer · actor · event</li>
+        <li>ingest_fault <em>— bad data</em></li>
+        <li>trace <em>— every line's steps</em></li>
+        <li>benchmark_run</li>
+        <li>schema mes_bench <em>— scratch</em></li>
+      </ul>
+    </div>
+    <div class="link back" style="grid-column:4;grid-row:3"><code>/metrics</code><div class="line"></div><span>scraped every 5 s</span></div>
+    <div class="node" style="grid-column:5;grid-row:3">
+      <span class="tag">Observability</span><h4>Prometheus</h4>
+      <p>Keeps 7 days of the service's request, latency, ingest-outcome and stage-time metrics.</p>
+    </div>
   </div>
-</div>
+  <div class="arch-notes">
+    <div><b>Flow</b>Router → handler → service → store → Postgres. No layer is skipped, and no package calls another package's store.</div>
+    <div><b>Safe under load</b>Many presses post at once. Rows are locked in a fixed order, so lines never deadlock and a late event can't move a job backwards.</div>
+    <div><b>Nothing silent</b>Unknown parts, malformed lines and conflicting duplicates are rejected, recorded and traced. Fixable problems are accepted and flagged.</div>
+    <div><b>Runs anywhere</b><span class="mono">docker compose</span> starts Postgres and Prometheus. The service and page run locally with no extra configuration.</div>
+  </div>
+</section>
+
+<section id="ingestion">
+  <div class="eyebrow">Ingestion</div>
+  <h2 class="wide">From PLC to database, line by line</h2>
+  <p class="lede">This is the heart of the system. A PLC posts its events over HTTP, one event or a batch of up to
+    10 MB. Each line then goes through the same pipeline in its own short transaction, so many presses can post at
+    once and one bad line never takes the others down with it.</p>
+  <div class="ingest">
+    <div class="codecard">
+      <span class="tag">What the PLC sends</span><h4>Request</h4>
+      <pre><span class="h">POST /v1/plc/events HTTP/1.1</span>
+<span class="h">Content-Type: application/x-ndjson</span>
+<span class="h">X-Run-ID: run_85131027426f8330</span>      <span class="c"># optional: groups a replay in Tracing</span>
+
+<span class="c"># one event per line; this cycle_start is one line on the wire</span>
+{"xid":"evt_000557_s","timestamp":"2026-07-09T19:00:02Z","event_type":"cycle_start","job_id":"job_0177","part_id":"part_1008","customer_id":"cust_ember","machine_id":"press_05","metadata":{"cycle_id":"cyc_evt_000557","component_id":"part_1008-c03"}}
+
+<span class="c"># the matching cycle_completed (expanded here for reading)</span>
+{
+  <span class="k">"xid"</span>: "evt_000557",
+  <span class="k">"timestamp"</span>: "2026-07-09T19:26:24Z",
+  <span class="k">"event_type"</span>: "cycle_completed",
+  <span class="k">"job_id"</span>: "job_0177", <span class="k">"part_id"</span>: "part_1008", <span class="k">"customer_id"</span>: "cust_ember",
+  <span class="k">"machine_id"</span>: "press_05", <span class="k">"actor_id"</span>: "press_05", <span class="k">"quantity"</span>: 7,
+  <span class="k">"metadata"</span>: {
+    <span class="k">"cycle_id"</span>: "cyc_evt_000557", <span class="k">"component_id"</span>: "part_1008-c03",
+    <span class="k">"cycle_time_seconds"</span>: 1582,
+    <span class="k">"failure"</span>: {
+      <span class="k">"reason_code"</span>: "tool_change_overrun",
+      <span class="k">"phases"</span>: [
+        { "phase": "tool_change", "seconds": 912,
+          "details": { "old_tool": "tool_25", "reason": "worn", "tool_wait_seconds": 397 },
+          "alarms":  [ { "code": "TC-204", "message": "tool clamp retry" } ] },
+        <span class="c">… setup, material_wait, cure, operator_wait</span>
+      ]
+    }
+  }
+}</pre>
+    </div>
+    <div class="codecard">
+      <span class="tag">What it gets back</span><h4>Response</h4>
+      <pre><span class="h">HTTP/1.1 200 OK</span>
+<span class="h">X-Request-ID: dcdgip10guo3phcunp80</span>
+
+{
+  <span class="k">"request_id"</span>: "dcdgip10guo3phcunp80",
+  <span class="k">"accepted"</span>: 48,
+  <span class="k">"duplicates"</span>: 1,
+  <span class="k">"soft_faults"</span>: 1,
+  <span class="k">"rejected"</span>: [
+    { "line": 7,
+      "xid":  "flt_0022_010",
+      "code": "MES-PLC-010" }
+  ]
+}
+
+<span class="c"># partial success is still 200: the PLC
+# sees exactly which lines failed and why.
+# 413 body too large · 415 wrong type
+# 503 database down: retrying is safe,
+#     accepted lines are deduped by xid</span></pre>
+    </div>
+    <div class="rules">
+      <span class="tag">Contract</span><h4>Rules a PLC can rely on</h4>
+      <ul>
+        <li><b>Two formats</b><span class="mono">application/json</span> for one event, <span class="mono">application/x-ndjson</span> for a batch.</li>
+        <li><b>Safe to resend</b>Every event has a unique <span class="mono">xid</span>. A resent identical line counts as a duplicate; the same xid with different content is refused.</li>
+        <li><b>Master data first</b>Customers, parts and components must already be loaded, or the line is rejected.</li>
+        <li><b>Order doesn't matter</b>A cycle's finish may arrive before its start, and a job's events before its <span class="mono">job_created</span>. A late event never moves a job backwards.</li>
+        <li><b>Traceable</b>Every response carries a request ID, and every line gets a trace.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="steps">
+    <div class="step"><span class="no">01</span><span class="span">receive</span><p>Check the content type and read the whole body (at most 10 MB) before touching the database. Assign a request ID and pick up the run ID.</p><div class="fail">Too big <span class="code">413</span> · wrong type <span class="code">415</span></div></div>
+    <div class="step"><span class="no">02</span><span class="span">split</span><p>Break an NDJSON body into lines, skip blank ones, and keep the line numbers for the response.</p><div class="fail">Nothing to reject here</div></div>
+    <div class="step"><span class="no">03</span><span class="span">parse</span><p>Decode the line and check required fields, types, timestamps, quantity, ID length, and that the event type is registered.</p><div class="fail">Rejected <span class="code">001–006</span> <span class="code">009</span></div></div>
+    <div class="step"><span class="no">04</span><span class="span">store.transaction</span><p>Open one transaction for this line only. Everything below either commits together or rolls back together.</p><div class="fail">Database down <span class="code">503</span>, safe to retry</div></div>
+    <div class="step"><span class="no">05</span><span class="span">lookup.customer · part</span><p>Resolve the customer and part against the master data. Nothing is created on the fly.</p><div class="fail">Rejected <span class="code">011</span> <span class="code">010</span></div></div>
+    <div class="step"><span class="no">06</span><span class="span">order.lock</span><p>Find the job's order, or create a placeholder if <span class="mono">job_created</span> hasn't arrived yet, and lock that one row.</p><div class="fail">Other jobs never wait</div></div>
+    <div class="step"><span class="no">07</span><span class="span">order.record_event</span><p>Add the event to the job's history, keyed by xid.</p><div class="fail">Same payload: duplicate · different payload: <span class="code">008</span></div></div>
+    <div class="step"><span class="no">08</span><span class="span">order.apply</span><p>Fill in targets on <span class="mono">job_created</span>, then move the job's state (WIP, on hold, completed, scrap) unless the event is older than the last one applied.</p><div class="fail">Flagged <span class="code">102</span> <span class="code">103</span> if part or customer differ</div></div>
+    <div class="step"><span class="no">09</span><span class="span">cycle.record</span><p>For cycle events: check the component, pair start with finish, and judge the duration against 5–15 minutes. Phases and alarms are kept.</p><div class="fail">Rejected <span class="code">012</span> · flagged <span class="code">104</span></div></div>
+    <div class="step"><span class="no">10</span><span class="span">commit</span><p>Store any flags and commit. The line's trace and metrics are recorded in the background, and the line is counted in the response.</p><div class="fail">~3 ms per line; parsing is ~4 µs of that</div></div>
+  </div>
+</section>
 
 <section id="overview">
   <div class="eyebrow">Overview</div>
