@@ -14,7 +14,9 @@ This repo has three pieces you can run locally:
 | **MES service** (`cmd/server`) | Go service plus Postgres. Validates each event, stores it, keeps every order's state, pairs cycle starts with completions, and judges each cycle against the expected 5–15 minutes. |
 | **Cycle page** (`web/`) | React page showing passed and failed cycles per machine, and for failed ones, how long they took and where the time went. |
 
-The design doc is `docs/superpowers/specs/2026-12-10-plc-cycle-ingest-design.md`.
+The design doc is `docs/superpowers/specs/2026-12-10-plc-cycle-ingest-design.md`. A visual tour of
+every view, with screenshots, is in **[docs/MES-overview.html](docs/MES-overview.html)**: a single
+self-contained file you can open in a browser or send by email.
 
 ## How it works
 
