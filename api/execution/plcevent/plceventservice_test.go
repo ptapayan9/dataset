@@ -199,6 +199,18 @@ type ingestFixture struct {
 	t   *testing.T
 	db  *datastore.DB
 	svc plcevent.Service
+	rec *ingestRecorder
+}
+
+type ingestRecorder struct {
+	mu    sync.Mutex
+	calls []model.IngestResponse
+}
+
+func (r *ingestRecorder) ObserveIngest(resp model.IngestResponse) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, resp)
 }
 
 func newIngest(t *testing.T) *ingestFixture {
@@ -208,9 +220,10 @@ func newIngest(t *testing.T) *ingestFixture {
 		t.Fatal(err)
 	}
 	parts := part.NewService()
+	rec := &ingestRecorder{}
 	svc := plcevent.NewService(db, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db))
-	return &ingestFixture{t: t, db: db, svc: svc}
+		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec)
+	return &ingestFixture{t: t, db: db, svc: svc, rec: rec}
 }
 
 func (f *ingestFixture) ingest(lines ...string) model.IngestResponse {
@@ -246,6 +259,9 @@ func TestIngestSummaryAndLineNumbers(t *testing.T) {
 	}
 	if resp.RequestID != "req_t" {
 		t.Fatalf("request id = %q", resp.RequestID)
+	}
+	if len(f.rec.calls) != 1 || f.rec.calls[0].Accepted != 2 || f.rec.calls[0].Duplicates != 1 {
+		t.Fatalf("metrics saw %+v", f.rec.calls)
 	}
 }
 

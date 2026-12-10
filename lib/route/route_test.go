@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/xid"
 
@@ -44,7 +45,7 @@ func TestRequestIDEchoed(t *testing.T) {
 func TestRequestLogHasRoute(t *testing.T) {
 	var buf strings.Builder
 	mux := http.NewServeMux()
-	route.Mount(mux, nil, slog.New(slog.NewJSONHandler(&buf, nil)), route.Routes{{Name: "health", Method: "GET", Pattern: "/healthz", Handler: ok}})
+	route.Mount(mux, nil, slog.New(slog.NewJSONHandler(&buf, nil)), nil, route.Routes{{Name: "health", Method: "GET", Pattern: "/healthz", Handler: ok}})
 	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if !strings.Contains(buf.String(), `"route":"GET /healthz"`) || !strings.Contains(buf.String(), `"msg":"request_completed"`) {
 		t.Fatalf("log = %s", buf.String())
@@ -109,5 +110,35 @@ func TestTypedHandler(t *testing.T) {
 	v, err := h(nil)
 	if err != nil || v.(out).N != 7 {
 		t.Fatalf("v = %v err = %v", v, err)
+	}
+}
+
+type fakeRecorder struct {
+	routes   []string
+	statuses []int
+	inFlight float64
+}
+
+func (f *fakeRecorder) ObserveRequest(route string, status int, _ time.Duration) {
+	f.routes = append(f.routes, route)
+	f.statuses = append(f.statuses, status)
+}
+func (f *fakeRecorder) InFlight(d float64) { f.inFlight += d }
+
+func TestMountRecordsRequests(t *testing.T) {
+	rec := &fakeRecorder{}
+	mux := http.NewServeMux()
+	fail := func(*reqctx.Context) (any, error) { return nil, errorhandler.New(errorhandler.CodeInvalidQuery, "bad") }
+	route.Mount(mux, nil, discard, rec, route.Routes{
+		{Method: "GET", Pattern: "/healthz", Handler: ok},
+		{Method: "GET", Pattern: "/v1/orders/{job_id}", Handler: fail},
+	})
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/orders/job_1", nil))
+	if fmt.Sprint(rec.routes) != "[GET /healthz GET /v1/orders/{job_id}]" || fmt.Sprint(rec.statuses) != "[200 400]" {
+		t.Fatalf("recorded %v %v", rec.routes, rec.statuses)
+	}
+	if rec.inFlight != 0 {
+		t.Fatalf("in-flight = %v after requests finished", rec.inFlight)
 	}
 }

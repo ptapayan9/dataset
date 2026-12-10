@@ -52,13 +52,39 @@ type Route struct {
 // Routes is what an entity package's handler exposes.
 type Routes []Route
 
-// Mount registers every route on mux, wrapped.
-func Mount(mux *http.ServeMux, db *datastore.DB, log *slog.Logger, rs ...Routes) {
+// Recorder receives request metrics (lib/metrics implements it).
+type Recorder interface {
+	ObserveRequest(route string, status int, d time.Duration)
+	InFlight(delta float64)
+}
+
+// Mount registers every route on mux, wrapped and, when rec is set, measured.
+func Mount(mux *http.ServeMux, db *datastore.DB, log *slog.Logger, rec Recorder, rs ...Routes) {
 	for _, routes := range rs {
 		for _, rt := range routes {
-			mux.Handle(rt.Method+" "+rt.Pattern, Wrap(rt, db, log))
+			pattern := rt.Method + " " + rt.Pattern
+			h := Wrap(rt, db, log)
+			if rec != nil {
+				h = measure(rec, pattern, h)
+			}
+			mux.Handle(pattern, h)
 		}
 	}
+}
+
+// measure records latency and status per route pattern (bounded labels).
+func measure(rec Recorder, pattern string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec.InFlight(1)
+		defer rec.InFlight(-1)
+		sr := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(sr, r)
+		if sr.status == 0 {
+			sr.status = http.StatusOK
+		}
+		rec.ObserveRequest(pattern, sr.status, time.Since(start))
+	})
 }
 
 // Wrap adapts a Route to http.Handler.
