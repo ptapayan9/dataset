@@ -1,6 +1,11 @@
-package plc
+// Package errorhandler holds the service's typed error codes and maps them to
+// HTTP status in one place.
+package errorhandler
 
-import "fmt"
+import (
+	"errors"
+	"net/http"
+)
 
 // Code is a stable, documented error/fault code. Codes are part of the API:
 // they appear in responses, logs and the ingest_fault table.
@@ -35,15 +40,21 @@ const (
 	CodeDBUnavailable          Code = "MES-DB-001"
 )
 
-// Error is a hard fault on one PLC line.
+// ErrNotFound is wrapped by services when a requested record does not exist.
+var ErrNotFound = errors.New("not found")
+
+// Error is a coded failure: a hard fault on one PLC line, or a request-level error.
 type Error struct {
 	Code  Code
 	Field string
 	Err   error
 }
 
+// New returns a coded error with a client-facing message.
+func New(code Code, msg string) *Error { return &Error{Code: code, Err: errors.New(msg)} }
+
 func (e *Error) Error() string {
-	msg := fmt.Sprintf("plc: %s", e.Code)
+	msg := "plc: " + string(e.Code)
 	if e.Field != "" {
 		msg += " field " + e.Field
 	}
@@ -55,8 +66,33 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Err }
 
-// Fault is a soft fault: recorded, but the line is still accepted.
-type Fault struct {
-	Code   Code   `json:"code"`
-	Detail string `json:"detail"`
+// Status maps a request-level code to its HTTP status.
+func Status(code Code) int {
+	switch code {
+	case CodeBodyTooLarge:
+		return http.StatusRequestEntityTooLarge
+	case CodeUnsupportedContentType:
+		return http.StatusUnsupportedMediaType
+	case CodeNotFound:
+		return http.StatusNotFound
+	case CodeDBUnavailable:
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadRequest
+}
+
+// Classify turns any error a handler returns into a code and client message.
+// Unknown errors are infrastructure failures and never leak their text.
+func Classify(err error) (Code, string) {
+	var e *Error
+	switch {
+	case errors.As(err, &e):
+		if e.Err != nil {
+			return e.Code, e.Err.Error()
+		}
+		return e.Code, string(e.Code)
+	case errors.Is(err, ErrNotFound):
+		return CodeNotFound, "not found"
+	}
+	return CodeDBUnavailable, "database unavailable"
 }

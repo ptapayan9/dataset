@@ -2,14 +2,10 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/ptapayan9/dataset/internal/plc"
 )
 
 // Cycle list paging limits.
@@ -17,95 +13,6 @@ const (
 	DefaultCycleLimit = 50
 	MaxCycleLimit     = 500
 )
-
-// Summary is the cycle pass/fail overview for the page.
-type Summary struct {
-	Total        int              `json:"total"`
-	Passed       int              `json:"passed"`
-	Failed       int              `json:"failed"`
-	Open         int              `json:"open"`
-	MissingStart int              `json:"missing_start"`
-	PassRate     float64          `json:"pass_rate"` // passed / (passed + failed)
-	Machines     []MachineSummary `json:"machines"`
-}
-
-// MachineSummary is one machine's cycle counts and durations.
-type MachineSummary struct {
-	MachineID    string  `json:"machine_id"`
-	Passed       int     `json:"passed"`
-	Failed       int     `json:"failed"`
-	Open         int     `json:"open"`
-	MissingStart int     `json:"missing_start"`
-	AvgSeconds   float64 `json:"avg_seconds"`
-	P95Seconds   float64 `json:"p95_seconds"`
-}
-
-// CycleFilter selects cycles; empty fields match everything.
-type CycleFilter struct {
-	Status, MachineID, JobID, ComponentID, Cursor string
-	Limit                                         int
-}
-
-// CyclePage is one page of cycles; NextCursor is empty on the last page.
-type CyclePage struct {
-	Cycles     []Cycle `json:"cycles"`
-	NextCursor string  `json:"next_cursor"`
-}
-
-// Cycle is one component cycle as shown on the page.
-type Cycle struct {
-	CycleID          string          `json:"cycle_id"`
-	JobID            string          `json:"job_id"`
-	ComponentID      string          `json:"component_id"`
-	MachineID        string          `json:"machine_id"`
-	Status           string          `json:"status"`
-	StartedAt        *time.Time      `json:"started_at"`
-	CompletedAt      *time.Time      `json:"completed_at"`
-	DurationSeconds  *int            `json:"duration_seconds"`
-	DeviationSeconds *int            `json:"deviation_seconds"`
-	Quantity         *float64        `json:"quantity"`
-	Failure          json.RawMessage `json:"failure"`
-}
-
-// OrderView is an order with its history and per-component cycle results.
-type OrderView struct {
-	JobID             string             `json:"job_id"`
-	State             *string            `json:"state"`
-	LastEvent         *string            `json:"last_event"`
-	LastEventAt       *time.Time         `json:"last_event_at"`
-	CustomerID        *string            `json:"customer_id"`
-	PartID            *string            `json:"part_id"`
-	TargetDue         *time.Time         `json:"target_due"`
-	TargetQuantity    *float64           `json:"target_quantity"`
-	UnitPriceEstimate *float64           `json:"unit_price_estimate"`
-	Metadata          json.RawMessage    `json:"metadata"`
-	Events            []OrderEvent       `json:"events"`
-	Components        []ComponentSummary `json:"components"`
-}
-
-// OrderEvent is one history row of an order.
-type OrderEvent struct {
-	XID        string    `json:"xid"`
-	EventType  string    `json:"event_type"`
-	MachineID  *string   `json:"machine_id"`
-	Quantity   float64   `json:"quantity"`
-	OccurredAt time.Time `json:"occurred_at"`
-}
-
-// ComponentSummary is a component's cycle results across an order's lifetime.
-type ComponentSummary struct {
-	ComponentID  string `json:"component_id"`
-	Passed       int    `json:"passed"`
-	Failed       int    `json:"failed"`
-	Open         int    `json:"open"`
-	MissingStart int    `json:"missing_start"`
-}
-
-// FaultCount is how many ingest faults have a given code.
-type FaultCount struct {
-	Code  plc.Code `json:"code"`
-	Count int      `json:"count"`
-}
 
 // CycleSummary returns totals and per-machine cycle results.
 func (s *Store) CycleSummary(ctx context.Context) (Summary, error) {

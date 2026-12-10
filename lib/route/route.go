@@ -1,0 +1,130 @@
+// Package route defines routes and Wrap, which turns a route into an
+// http.Handler: request id, logging, the per-request transaction, and error
+// mapping, so handlers stay thin.
+package route
+
+import (
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/rs/xid"
+
+	"github.com/ptapayan9/dataset/lib/datastore"
+	"github.com/ptapayan9/dataset/lib/errorhandler"
+	"github.com/ptapayan9/dataset/lib/reqctx"
+	"github.com/ptapayan9/dataset/lib/response"
+)
+
+const requestIDHeader = "X-Request-ID"
+
+// TxMode says whether Wrap opens a transaction for the request.
+type TxMode int
+
+const (
+	// TxNone: the handler manages its own transactions (ingest: one per line).
+	TxNone TxMode = iota
+	// TxRead: one read-only transaction for the whole request.
+	TxRead
+)
+
+// HandlerFunc parses the request, calls a service and returns the response
+// value (written as JSON) or an error (mapped by errorhandler).
+type HandlerFunc func(rc *reqctx.Context) (any, error)
+
+// Route is one endpoint.
+type Route struct {
+	Name          string
+	Method        string
+	Pattern       string
+	Handler       HandlerFunc
+	SuccessStatus int // defaults to 200
+	Tx            TxMode
+}
+
+// Routes is what an entity package's handler exposes.
+type Routes []Route
+
+// Mount registers every route on mux, wrapped.
+func Mount(mux *http.ServeMux, db *datastore.DB, log *slog.Logger, rs ...Routes) {
+	for _, routes := range rs {
+		for _, rt := range routes {
+			mux.Handle(rt.Method+" "+rt.Pattern, Wrap(rt, db, log))
+		}
+	}
+}
+
+// Wrap adapts a Route to http.Handler.
+func Wrap(rt Route, db *datastore.DB, log *slog.Logger) http.Handler {
+	status := rt.SuccessStatus
+	if status == 0 {
+		status = http.StatusOK
+	}
+	pattern := rt.Method + " " + rt.Pattern
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		id := r.Header.Get(requestIDHeader)
+		if _, err := xid.FromString(id); err != nil {
+			id = xid.New().String()
+		}
+		w.Header().Set(requestIDHeader, id)
+		reqLog := log.With(slog.String("request_id", id))
+		rc := reqctx.New(r.Context(), id, reqLog, r)
+		rec := &statusRecorder{ResponseWriter: w}
+
+		var (
+			out any
+			err error
+		)
+		if rt.Tx == TxRead {
+			err = db.InTx(rc, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+				var herr error
+				out, herr = rt.Handler(rc.WithTx(tx))
+				return herr
+			})
+		} else {
+			out, err = rt.Handler(rc)
+		}
+
+		if err != nil {
+			code, msg := errorhandler.Classify(err)
+			if errorhandler.Status(code) >= http.StatusInternalServerError {
+				reqLog.ErrorContext(rc, "request_failed", slog.String("code", string(code)), slog.Any("error", err))
+			}
+			response.WriteError(rec, id, code, msg)
+		} else {
+			response.WriteJSON(rec, status, out)
+		}
+
+		reqLog.InfoContext(rc, "request_completed",
+			slog.String("method", r.Method),
+			slog.String("route", pattern),
+			slog.Int("status", rec.status),
+			slog.Int64("size_bytes", r.ContentLength),
+			slog.Int("response_bytes", rec.bytes),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+		)
+	})
+}
+
+// statusRecorder captures what was written, for the request log.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += n
+	return n, err
+}

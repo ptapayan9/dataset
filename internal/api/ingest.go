@@ -19,22 +19,6 @@ const (
 	contentTypeNDJSON = "application/x-ndjson"
 )
 
-// IngestResponse summarises one ingest request. Partial success is a 200.
-type IngestResponse struct {
-	RequestID  string         `json:"request_id"`
-	Accepted   int            `json:"accepted"`
-	Duplicates int            `json:"duplicates"`
-	SoftFaults int            `json:"soft_faults"`
-	Rejected   []RejectedLine `json:"rejected"`
-}
-
-// RejectedLine identifies a hard-faulted line by its 1-based line number in the body.
-type RejectedLine struct {
-	Line int      `json:"line"`
-	XID  string   `json:"xid,omitempty"`
-	Code plc.Code `json:"code"`
-}
-
 func (s *server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := s.logger(ctx)

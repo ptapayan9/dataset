@@ -16,20 +16,6 @@ import (
 	"github.com/ptapayan9/dataset/internal/plc"
 )
 
-// Outcome is what happened to an accepted (non-rejected) line.
-type Outcome string
-
-const (
-	OutcomeAccepted  Outcome = "accepted"
-	OutcomeDuplicate Outcome = "duplicate"
-)
-
-// LineResult reports an ingested line and every soft fault recorded for it.
-type LineResult struct {
-	Outcome Outcome
-	Faults  []plc.Fault
-}
-
 type lockedOrder struct {
 	id          string
 	customerID  *string

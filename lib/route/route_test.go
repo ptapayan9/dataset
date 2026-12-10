@@ -1,0 +1,102 @@
+package route_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/rs/xid"
+
+	"github.com/ptapayan9/dataset/lib/errorhandler"
+	"github.com/ptapayan9/dataset/lib/reqctx"
+	"github.com/ptapayan9/dataset/lib/route"
+	"github.com/ptapayan9/dataset/lib/testdb"
+)
+
+var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func ok(rc *reqctx.Context) (any, error) { return map[string]string{"status": "ok"}, nil }
+
+func TestRequestIDEchoed(t *testing.T) {
+	h := route.Wrap(route.Route{Name: "health", Method: "GET", Pattern: "/healthz", Handler: ok}, nil, discard)
+	valid := xid.New().String()
+	for _, in := range []string{valid, "not-an-xid", ""} {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.Header.Set("X-Request-ID", in)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		got := rec.Header().Get("X-Request-ID")
+		if _, err := xid.FromString(got); err != nil {
+			t.Fatalf("in %q: %q is not an xid", in, got)
+		}
+		if in == valid && got != valid {
+			t.Fatalf("valid id not echoed: %q", got)
+		}
+	}
+}
+
+func TestRequestLogHasRoute(t *testing.T) {
+	var buf strings.Builder
+	mux := http.NewServeMux()
+	route.Mount(mux, nil, slog.New(slog.NewJSONHandler(&buf, nil)), route.Routes{{Name: "health", Method: "GET", Pattern: "/healthz", Handler: ok}})
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if !strings.Contains(buf.String(), `"route":"GET /healthz"`) || !strings.Contains(buf.String(), `"msg":"request_completed"`) {
+		t.Fatalf("log = %s", buf.String())
+	}
+}
+
+func TestWrapReadTx(t *testing.T) {
+	db := testdb.New(t, "route")
+	var sawTx bool
+	probe := func(rc *reqctx.Context) (any, error) { sawTx = rc.Tx() != nil; return "x", nil }
+	for _, tc := range []struct {
+		mode route.TxMode
+		want bool
+	}{{route.TxRead, true}, {route.TxNone, false}} {
+		h := route.Wrap(route.Route{Method: "GET", Pattern: "/p", Handler: probe, Tx: tc.mode}, db, discard)
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/p", nil))
+		if sawTx != tc.want {
+			t.Fatalf("mode %v: saw tx = %v", tc.mode, sawTx)
+		}
+	}
+}
+
+func TestWrapErrorMapping(t *testing.T) {
+	tests := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{errorhandler.New(errorhandler.CodeInvalidQuery, "bad"), http.StatusBadRequest, "MES-REQ-003"},
+		{fmt.Errorf("x: %w", errorhandler.ErrNotFound), http.StatusNotFound, "MES-REQ-004"},
+		{errors.New("boom"), http.StatusServiceUnavailable, "MES-DB-001"},
+	}
+	for _, tt := range tests {
+		fail := func(*reqctx.Context) (any, error) { return nil, tt.err }
+		rec := httptest.NewRecorder()
+		route.Wrap(route.Route{Method: "GET", Pattern: "/e", Handler: fail}, nil, discard).
+			ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/e", nil))
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tt.status || body["code"] != tt.code || body["request_id"] == "" {
+			t.Errorf("%v: status %d body %v", tt.err, rec.Code, body)
+		}
+	}
+}
+
+func TestWrapSuccessStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	route.Wrap(route.Route{Method: "POST", Pattern: "/c", Handler: ok, SuccessStatus: http.StatusCreated}, nil, discard).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/c", nil))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
