@@ -45,18 +45,22 @@ var ErrNotFound = errors.New("not found")
 
 // Error is a coded failure: a hard fault on one PLC line, or a request-level error.
 type Error struct {
-	Code  Code
-	Field string
-	Err   error
+	Code    Code
+	Field   string
+	Message string // client-facing; safe to return in a response body
+	Err     error  // internal cause; logged, never returned to clients
 }
 
 // New returns a coded error with a client-facing message.
-func New(code Code, msg string) *Error { return &Error{Code: code, Err: errors.New(msg)} }
+func New(code Code, msg string) *Error { return &Error{Code: code, Message: msg} }
 
 func (e *Error) Error() string {
 	msg := "plc: " + string(e.Code)
 	if e.Field != "" {
 		msg += " field " + e.Field
+	}
+	if e.Message != "" {
+		msg += ": " + e.Message
 	}
 	if e.Err != nil {
 		msg += ": " + e.Err.Error()
@@ -87,7 +91,10 @@ func Classify(err error) (Code, string) {
 	var e *Error
 	switch {
 	case errors.As(err, &e):
-		if e.Err != nil {
+		if e.Message != "" {
+			return e.Code, e.Message
+		}
+		if e.Err != nil && Status(e.Code) < http.StatusInternalServerError {
 			return e.Code, e.Err.Error()
 		}
 		return e.Code, string(e.Code)
