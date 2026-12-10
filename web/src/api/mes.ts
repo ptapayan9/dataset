@@ -29,6 +29,12 @@ export const ErrorhandlerCode = {
   CodeDBUnavailable: 'MES-DB-001',
 } as const;
 
+export interface ModelAlarmCount {
+  code: string;
+  count: number;
+  message: string;
+}
+
 export interface ModelComponentSummary {
   component_id: string;
   failed: number;
@@ -67,10 +73,26 @@ export interface ModelCyclePage {
   next_cursor: string;
 }
 
+export interface ModelCyclePoint {
+  completed_at: string;
+  component_id: string;
+  cycle_id: string;
+  duration_seconds: number;
+  machine_id: string;
+  status: string;
+}
+
 export interface ModelErrorBody {
   code: ErrorhandlerCode;
   message: string;
   request_id: string;
+}
+
+export interface ModelEventTotals {
+  accepted: number;
+  duplicates: number;
+  rejected: number;
+  soft_faults: number;
 }
 
 export interface ModelFaultCount {
@@ -90,6 +112,53 @@ export interface ModelIngestResponse {
   rejected: ModelRejectedLine[];
   request_id: string;
   soft_faults: number;
+}
+
+export interface ModelLatency {
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface ModelPhaseTotal {
+  phase: string;
+  total_seconds: number;
+}
+
+export interface ModelToolDelay {
+  avg_wait_seconds: number;
+  broken_or_worn_rate: number;
+  changes: number;
+  tool_id: string;
+  total_seconds: number;
+}
+
+export interface ModelJobAnalytics {
+  components: ModelComponentSummary[];
+  /** @nullable */
+  customer_id: string | null;
+  cycle_time_seconds: ModelLatency;
+  cycles: number;
+  failed: number;
+  job_id: string;
+  machines: string[];
+  /** @nullable */
+  part_id: string | null;
+  pass_rate: number;
+  passed: number;
+  phase_totals: ModelPhaseTotal[];
+  /** @nullable */
+  state: string | null;
+  timeline: ModelCyclePoint[];
+  tool_changes: ModelToolDelay[];
+  top_alarms: ModelAlarmCount[];
+}
+
+export interface ModelMachineFailure {
+  avg_overrun_seconds: number;
+  failed: number;
+  machine_id: string;
+  pass_rate: number;
 }
 
 export interface ModelMachineSummary {
@@ -138,6 +207,36 @@ export interface ModelOrderView {
   target_quantity: number | null;
   /** @nullable */
   unit_price_estimate: number | null;
+}
+
+export interface ModelReasonCount {
+  avg_overrun_seconds: number;
+  count: number;
+  reason_code: string;
+}
+
+export interface ModelServiceMetrics {
+  /** share of responses that were 5xx */
+  error_rate: number;
+  events: ModelEventTotals;
+  events_per_second: number;
+  ingest_latency_ms: ModelLatency;
+  read_latency_ms: ModelLatency;
+  requests_per_second: number;
+  requests_total: number;
+  uptime_seconds: number;
+}
+
+export interface ModelShopFloor {
+  /** p50/p95/p99 of completed cycles, in seconds */
+  cycle_time_seconds: ModelLatency;
+  cycles: number;
+  pass_rate: number;
+  phase_totals: ModelPhaseTotal[];
+  tool_changes: ModelToolDelay[];
+  top_alarms: ModelAlarmCount[];
+  top_reasons: ModelReasonCount[];
+  worst_presses: ModelMachineFailure[];
 }
 
 export interface ModelStatus {
@@ -279,6 +378,154 @@ export const getReadyz = async ( options?: RequestInit): Promise<getReadyzRespon
 
   const data: getReadyzResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getReadyzResponse
+}
+
+
+
+export type getV1AnalyticsJobsJobIdResponse200 = {
+  data: ModelJobAnalytics
+  status: 200
+}
+
+export type getV1AnalyticsJobsJobIdResponse404 = {
+  data: ModelErrorBody
+  status: 404
+}
+
+export type getV1AnalyticsJobsJobIdResponse503 = {
+  data: ModelErrorBody
+  status: 503
+}
+
+export type getV1AnalyticsJobsJobIdResponseSuccess = (getV1AnalyticsJobsJobIdResponse200) & {
+  headers: Headers;
+};
+export type getV1AnalyticsJobsJobIdResponseError = (getV1AnalyticsJobsJobIdResponse404 | getV1AnalyticsJobsJobIdResponse503) & {
+  headers: Headers;
+};
+
+export type getV1AnalyticsJobsJobIdResponse = (getV1AnalyticsJobsJobIdResponseSuccess | getV1AnalyticsJobsJobIdResponseError)
+
+export const getGetV1AnalyticsJobsJobIdUrl = (jobId: string,) => {
+
+
+
+
+  return `/v1/analytics/jobs/${jobId}`
+}
+
+/**
+ * @summary Analytics for one job: cycle timeline, components, phases, alarms, tools
+ */
+export const getV1AnalyticsJobsJobId = async (jobId: string, options?: RequestInit): Promise<getV1AnalyticsJobsJobIdResponse> => {
+
+  const res = await fetch(getGetV1AnalyticsJobsJobIdUrl(jobId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1AnalyticsJobsJobIdResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1AnalyticsJobsJobIdResponse
+}
+
+
+
+export type getV1AnalyticsServiceResponse200 = {
+  data: ModelServiceMetrics
+  status: 200
+}
+
+export type getV1AnalyticsServiceResponseSuccess = (getV1AnalyticsServiceResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getV1AnalyticsServiceResponse = (getV1AnalyticsServiceResponseSuccess)
+
+export const getGetV1AnalyticsServiceUrl = () => {
+
+
+
+
+  return `/v1/analytics/service`
+}
+
+/**
+ * @summary The MES service's own health: throughput, latency, errors, line outcomes
+ */
+export const getV1AnalyticsService = async ( options?: RequestInit): Promise<getV1AnalyticsServiceResponse> => {
+
+  const res = await fetch(getGetV1AnalyticsServiceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1AnalyticsServiceResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1AnalyticsServiceResponse
+}
+
+
+
+export type getV1AnalyticsShopfloorResponse200 = {
+  data: ModelShopFloor
+  status: 200
+}
+
+export type getV1AnalyticsShopfloorResponse503 = {
+  data: ModelErrorBody
+  status: 503
+}
+
+export type getV1AnalyticsShopfloorResponseSuccess = (getV1AnalyticsShopfloorResponse200) & {
+  headers: Headers;
+};
+export type getV1AnalyticsShopfloorResponseError = (getV1AnalyticsShopfloorResponse503) & {
+  headers: Headers;
+};
+
+export type getV1AnalyticsShopfloorResponse = (getV1AnalyticsShopfloorResponseSuccess | getV1AnalyticsShopfloorResponseError)
+
+export const getGetV1AnalyticsShopfloorUrl = () => {
+
+
+
+
+  return `/v1/analytics/shopfloor`
+}
+
+/**
+ * @summary Shop-floor analytics: cycle times, top delay reasons, worst presses and tools, alarms
+ */
+export const getV1AnalyticsShopfloor = async ( options?: RequestInit): Promise<getV1AnalyticsShopfloorResponse> => {
+
+  const res = await fetch(getGetV1AnalyticsShopfloorUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getV1AnalyticsShopfloorResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getV1AnalyticsShopfloorResponse
 }
 
 

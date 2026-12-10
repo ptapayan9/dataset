@@ -58,6 +58,19 @@ definitions:
     - CodeInvalidQuery
     - CodeNotFound
     - CodeDBUnavailable
+  model.AlarmCount:
+    properties:
+      code:
+        type: string
+      count:
+        type: integer
+      message:
+        type: string
+    required:
+    - code
+    - count
+    - message
+    type: object
   model.ComponentSummary:
     properties:
       component_id:
@@ -132,6 +145,28 @@ definitions:
     - cycles
     - next_cursor
     type: object
+  model.CyclePoint:
+    properties:
+      completed_at:
+        type: string
+      component_id:
+        type: string
+      cycle_id:
+        type: string
+      duration_seconds:
+        type: integer
+      machine_id:
+        type: string
+      status:
+        type: string
+    required:
+    - completed_at
+    - component_id
+    - cycle_id
+    - duration_seconds
+    - machine_id
+    - status
+    type: object
   model.ErrorBody:
     properties:
       code:
@@ -144,6 +179,22 @@ definitions:
     - code
     - message
     - request_id
+    type: object
+  model.EventTotals:
+    properties:
+      accepted:
+        type: integer
+      duplicates:
+        type: integer
+      rejected:
+        type: integer
+      soft_faults:
+        type: integer
+    required:
+    - accepted
+    - duplicates
+    - rejected
+    - soft_faults
     type: object
   model.FaultCount:
     properties:
@@ -175,6 +226,99 @@ definitions:
     - rejected
     - request_id
     - soft_faults
+    type: object
+  model.JobAnalytics:
+    properties:
+      components:
+        items:
+          $ref: '#/definitions/model.ComponentSummary'
+        type: array
+      customer_id:
+        type: string
+        x-nullable: true
+      cycle_time_seconds:
+        $ref: '#/definitions/model.Latency'
+      cycles:
+        type: integer
+      failed:
+        type: integer
+      job_id:
+        type: string
+      machines:
+        items:
+          type: string
+        type: array
+      part_id:
+        type: string
+        x-nullable: true
+      pass_rate:
+        type: number
+      passed:
+        type: integer
+      phase_totals:
+        items:
+          $ref: '#/definitions/model.PhaseTotal'
+        type: array
+      state:
+        type: string
+        x-nullable: true
+      timeline:
+        items:
+          $ref: '#/definitions/model.CyclePoint'
+        type: array
+      tool_changes:
+        items:
+          $ref: '#/definitions/model.ToolDelay'
+        type: array
+      top_alarms:
+        items:
+          $ref: '#/definitions/model.AlarmCount'
+        type: array
+    required:
+    - components
+    - customer_id
+    - cycle_time_seconds
+    - cycles
+    - failed
+    - job_id
+    - machines
+    - part_id
+    - pass_rate
+    - passed
+    - phase_totals
+    - state
+    - timeline
+    - tool_changes
+    - top_alarms
+    type: object
+  model.Latency:
+    properties:
+      p50:
+        type: number
+      p95:
+        type: number
+      p99:
+        type: number
+    required:
+    - p50
+    - p95
+    - p99
+    type: object
+  model.MachineFailure:
+    properties:
+      avg_overrun_seconds:
+        type: number
+      failed:
+        type: integer
+      machine_id:
+        type: string
+      pass_rate:
+        type: number
+    required:
+    - avg_overrun_seconds
+    - failed
+    - machine_id
+    - pass_rate
     type: object
   model.MachineSummary:
     properties:
@@ -274,6 +418,29 @@ definitions:
     - target_quantity
     - unit_price_estimate
     type: object
+  model.PhaseTotal:
+    properties:
+      phase:
+        type: string
+      total_seconds:
+        type: integer
+    required:
+    - phase
+    - total_seconds
+    type: object
+  model.ReasonCount:
+    properties:
+      avg_overrun_seconds:
+        type: number
+      count:
+        type: integer
+      reason_code:
+        type: string
+    required:
+    - avg_overrun_seconds
+    - count
+    - reason_code
+    type: object
   model.RejectedLine:
     properties:
       code:
@@ -285,6 +452,75 @@ definitions:
     required:
     - code
     - line
+    type: object
+  model.ServiceMetrics:
+    properties:
+      error_rate:
+        description: share of responses that were 5xx
+        type: number
+      events:
+        $ref: '#/definitions/model.EventTotals'
+      events_per_second:
+        type: number
+      ingest_latency_ms:
+        $ref: '#/definitions/model.Latency'
+      read_latency_ms:
+        $ref: '#/definitions/model.Latency'
+      requests_per_second:
+        type: number
+      requests_total:
+        type: integer
+      uptime_seconds:
+        type: number
+    required:
+    - error_rate
+    - events
+    - events_per_second
+    - ingest_latency_ms
+    - read_latency_ms
+    - requests_per_second
+    - requests_total
+    - uptime_seconds
+    type: object
+  model.ShopFloor:
+    properties:
+      cycle_time_seconds:
+        allOf:
+        - $ref: '#/definitions/model.Latency'
+        description: p50/p95/p99 of completed cycles, in seconds
+      cycles:
+        type: integer
+      pass_rate:
+        type: number
+      phase_totals:
+        items:
+          $ref: '#/definitions/model.PhaseTotal'
+        type: array
+      tool_changes:
+        items:
+          $ref: '#/definitions/model.ToolDelay'
+        type: array
+      top_alarms:
+        items:
+          $ref: '#/definitions/model.AlarmCount'
+        type: array
+      top_reasons:
+        items:
+          $ref: '#/definitions/model.ReasonCount'
+        type: array
+      worst_presses:
+        items:
+          $ref: '#/definitions/model.MachineFailure'
+        type: array
+    required:
+    - cycle_time_seconds
+    - cycles
+    - pass_rate
+    - phase_totals
+    - tool_changes
+    - top_alarms
+    - top_reasons
+    - worst_presses
     type: object
   model.Status:
     properties:
@@ -321,6 +557,25 @@ definitions:
     - passed
     - total
     type: object
+  model.ToolDelay:
+    properties:
+      avg_wait_seconds:
+        type: number
+      broken_or_worn_rate:
+        type: number
+      changes:
+        type: integer
+      tool_id:
+        type: string
+      total_seconds:
+        type: integer
+    required:
+    - avg_wait_seconds
+    - broken_or_worn_rate
+    - changes
+    - tool_id
+    - total_seconds
+    type: object
 info:
   contact: {}
   description: PLC event ingest, order state and cycle observability.
@@ -355,6 +610,62 @@ paths:
       summary: Readiness (database reachable)
       tags:
       - common
+  /v1/analytics/jobs/{job_id}:
+    get:
+      parameters:
+      - description: job (order) id
+        in: path
+        name: job_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.JobAnalytics'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: 'Analytics for one job: cycle timeline, components, phases, alarms,
+        tools'
+      tags:
+      - quality
+  /v1/analytics/service:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ServiceMetrics'
+      summary: 'The MES service''s own health: throughput, latency, errors, line outcomes'
+      tags:
+      - quality
+  /v1/analytics/shopfloor:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ShopFloor'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.ErrorBody'
+      summary: 'Shop-floor analytics: cycle times, top delay reasons, worst presses
+        and tools, alarms'
+      tags:
+      - quality
   /v1/cycles:
     get:
       parameters:
