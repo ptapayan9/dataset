@@ -377,3 +377,82 @@ button.run:disabled { opacity: 0.6; cursor: progress; }
   .trace-layout { grid-template-columns: 1fr; }
   .facets { position: static; max-height: none; }
 }
+
+/* Tablets and phones: keep Tracing inside the screen. A plain 1fr column grows
+   to the trace table's widest row (892px on a phone), which made iOS shrink the
+   whole page; the table scrolls sideways in its own box instead. */
+@media (max-width: 1000px) {
+  .trace-layout { grid-template-columns: minmax(0, 1fr); }
+  .trace-main { min-width: 0; }
+  .trace-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .trace-table td, .trace-table th { white-space: nowrap; }
+}
+
+/* Phones. Desktop is untouched: every rule below only applies at 640px and narrower. */
+@media (max-width: 640px) {
+  :root { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+  /* Header: wordmark and Live on one row, full-width tabs underneath. */
+  .topbar { height: auto; flex-wrap: wrap; row-gap: 10px; padding: 10px 16px; }
+  .tabs { order: 3; width: 100%; }
+  .tabs .tab { flex: 1; padding: 0 6px; font-size: 12.5px; white-space: nowrap; }
+
+  .layout, .bench, .tracing { padding: 0 16px 48px; }
+  .hero, .hero-tight { padding: 28px 0 18px; }
+  .hero h1 { font-size: 28px; }
+  .lede { font-size: 14px; }
+  section, .bench-section { padding-top: 32px; }
+  h2 { font-size: 18px; }
+
+  /* Summary numbers: tighter, and a lone last tile spans the row. */
+  .tile { padding: 16px 8px; }
+  .tile-value { font-size: 26px; }
+  .tile-label { font-size: 12px; }
+  .tiles:not(.tiles-4) .tile:last-child:nth-child(odd) { grid-column: span 2; }
+
+  /* Filters fill the width instead of overflowing. */
+  .filters { flex-wrap: wrap; gap: 10px; }
+  .filters label { flex: 1 1 140px; }
+  .filters select, .filters input { min-width: 0; width: 100%; }
+  .bench-form select { min-width: 0; }
+  button.run { flex: 1 1 140px; }
+
+  /* Failed-cycle cards. */
+  .cycle-card { padding: 16px; border-radius: 10px; }
+  .took { font-size: 24px; }
+  .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
+  .facts dd { overflow-wrap: anywhere; font-size: 13px; }
+  .cycle-foot { flex-wrap: wrap; }
+
+  /* Analytics panel sits under the content: no sticky inner scroll on a phone. */
+  .panel { position: static; max-height: none; margin-top: 32px; padding: 18px; }
+
+  /* Drawers take the whole screen. */
+  .drawer { width: 100vw; padding: 18px 16px 40px; box-shadow: none; }
+  .drawer-head h2 { font-size: 22px; }
+  .facts-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .facts-wide dd { overflow-wrap: anywhere; }
+  .kpis, .kpis-4 { grid-template-columns: repeat(2, 1fr); }
+  .drawer-cols { grid-template-columns: 1fr; gap: 0; }
+  .chart-range { margin-left: 0; flex-basis: 100%; }
+
+  /* Benchmark. */
+  .run-result { padding: 18px; }
+  .run-headline { gap: 12px 28px; }
+  .run-big { font-size: 28px; }
+  .run-result .stats, .stats-4 { grid-template-columns: 1fr; }
+
+  /* Tracing: filters become compact chips above the results. */
+  .facets { padding: 14px; }
+  .facets ul { display: flex; flex-wrap: wrap; gap: 6px; }
+  .facet { width: auto; padding: 5px 10px; background: var(--surface); border-radius: 999px; }
+  .facet.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .facet-label { white-space: normal; text-align: left; }
+  .trace-search { flex-wrap: wrap; }
+  .trace-search input { flex: 1 1 100%; }
+  .trace-search .run, .trace-search select { flex: 1; }
+  .wf-row { grid-template-columns: 104px 1fr 56px; gap: 8px; }
+  .wf-err { margin-left: 0; }
+  .facts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .payload { font-size: 11px; }
+}
