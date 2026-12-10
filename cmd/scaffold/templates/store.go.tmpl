@@ -1,0 +1,14 @@
+package {{.Entity}}
+
+import (
+	"{{.Module}}/lib/reqctx"
+	"{{.Module}}/model"
+)
+
+// dbGet is placeholder SQL: add a migration in db/migrations creating the
+// {{.Entity}} table, then select from it here. Only this package writes it.
+func dbGet(rc *reqctx.Context, id string) (model.{{.Title}}, error) {
+	var v model.{{.Title}}
+	err := rc.Tx().QueryRow(rc, `SELECT $1::text`, id).Scan(&v.ID)
+	return v, err
+}

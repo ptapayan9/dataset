@@ -1,4 +1,4 @@
-import type { Summary } from '../api'
+import type { ModelSummary as Summary } from '../api/mes'
 import { formatPercent } from '../format'
 
 export function SummaryTiles({ summary }: { summary: Summary }) {
@@ -14,7 +14,10 @@ export function SummaryTiles({ summary }: { summary: Summary }) {
       {tiles.map((t) => (
         <div key={t.label} className={`tile ${t.tone ?? ''}`}>
           <div className="tile-value">{t.value}</div>
-          <div className="tile-label">{t.label}</div>
+          <div className="tile-label">
+            {t.tone && <i className={`dot dot-${t.tone}`} aria-hidden="true" />}
+            {t.label}
+          </div>
         </div>
       ))}
     </div>

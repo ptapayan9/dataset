@@ -1,0 +1,38 @@
+package {{.Entity}}
+
+import (
+	"net/http"
+
+	"{{.Module}}/lib/reqctx"
+	"{{.Module}}/lib/route"
+	"{{.Module}}/model"
+)
+
+// Handler serves the {{.Entity}} endpoints.
+type Handler struct {
+	svc Service
+}
+
+// NewHandler returns the {{.Entity}} handler.
+func NewHandler(s Service) *Handler { return &Handler{svc: s} }
+
+// Routes lists the {{.Entity}} endpoints.
+func (h *Handler) Routes() route.Routes {
+	return route.Routes{
+		{Name: "{{.Entity}}_get", Method: http.MethodGet, Pattern: "/v1/{{.Entity}}s/{id}", Handler: route.Typed(h.get), Tx: route.TxRead},
+	}
+}
+
+// get godoc
+//
+//	@Summary	Get a {{.Entity}}
+//	@Tags		{{.Domain}}
+//	@Produce	json
+//	@Param		id	path		string	true	"{{.Entity}} id"
+//	@Success	200	{object}	model.{{.Title}}
+//	@Failure	404	{object}	model.ErrorBody
+//	@Failure	503	{object}	model.ErrorBody
+//	@Router		/v1/{{.Entity}}s/{id} [get]
+func (h *Handler) get(rc *reqctx.Context) (model.{{.Title}}, error) {
+	return h.svc.Get(rc, rc.Request.PathValue("id"))
+}

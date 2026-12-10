@@ -1,4 +1,4 @@
-import type { MachineSummary } from '../api'
+import type { ModelMachineSummary as MachineSummary } from '../api/mes'
 import { formatDuration, formatPercent } from '../format'
 
 interface Props {
