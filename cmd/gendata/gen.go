@@ -47,6 +47,8 @@ type Expected struct {
 	MaxDriftSeconds map[string]int `json:"max_drift_seconds"`
 	// Master is the reference data the lines refer to (written to its own file).
 	Master model.MasterData `json:"-"`
+	// Faults is what replaying the fault file should produce (its own file).
+	Faults FaultExpectation `json:"-"`
 }
 
 type srcEvent struct {

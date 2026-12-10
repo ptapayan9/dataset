@@ -79,4 +79,16 @@ echo "==> replay 2 (same file again: everything must be a duplicate)"
 [[ $(field "$BIN/replay2.txt" "rejected") == "$conflicts" ]] || fail "replay 2 rejected != $conflicts"
 check_summary
 
+echo "==> replay deliberate faults (data/plc_faults.jsonl)"
+FAULTS_EXPECTED=data/plc_faults.expected.json
+before=$(curl -sf "$BASE_URL/v1/faults/summary")
+"$BIN/plcsim" replay -url "$BASE_URL" -file data/plc_faults.jsonl 2>"$BIN/faults.txt" >/dev/null || true
+after=$(curl -sf "$BASE_URL/v1/faults/summary")
+added=$(jq -n --argjson b "$before" --argjson a "$after" -S \
+  '[$a[] as $x | {($x.code): ($x.count - ([$b[] | select(.code == $x.code) | .count] | add // 0))}] | add | with_entries(select(.value > 0))')
+want=$(jq -S '.rejected + .soft' "$FAULTS_EXPECTED")
+[[ "$added" == "$want" ]] || fail "fault codes differ: got $added want $want"
+[[ $(field "$BIN/faults.txt" "rejected") == $(jq '[.rejected[]] | add' "$FAULTS_EXPECTED") ]] || fail "fault rejects differ"
+echo "faults ok: $(jq -c '.rejected + .soft' "$FAULTS_EXPECTED")"
+
 echo "e2e ok: $(jq -r '"\(.cycles) cycles, \(.passed) passed, \(.failed) failed"' "$EXPECTED")"
