@@ -141,7 +141,7 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics)
 	faults := fault.NewService(ds)
 	orders := order.NewService()
 	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
-	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m)
+	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m, nil)
 	target, err := benchTarget(ctx, cfg)
 	if err != nil {
 		return routes.Deps{}, err
@@ -182,7 +182,7 @@ func benchTarget(ctx context.Context, cfg Config) (benchmark.Target, error) {
 	}
 	parts := part.NewService()
 	ingest := plcevent.NewService(scratch, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax}), fault.NewService(scratch), nil)
+		cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax}), fault.NewService(scratch), nil, nil)
 	mux := http.NewServeMux()
 	route.Mount(mux, scratch, slog.New(slog.DiscardHandler), nil, plcevent.NewHandler(ingest, cfg.MaxBodyBytes).Routes())
 	reg := events.Registry()

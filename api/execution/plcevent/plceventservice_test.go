@@ -3,8 +3,9 @@ package plcevent_test
 import (
 	"context"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"sync"
+
+	"github.com/jackc/pgx/v5"
 
 	"errors"
 	"strings"
@@ -201,6 +202,18 @@ type ingestFixture struct {
 	db  *datastore.DB
 	svc plcevent.Service
 	rec *ingestRecorder
+	tr  *fakeTracer
+}
+
+type fakeTracer struct {
+	mu     sync.Mutex
+	traces []model.Trace
+}
+
+func (f *fakeTracer) Record(t model.Trace) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.traces = append(f.traces, t)
 }
 
 type ingestRecorder struct {
@@ -233,9 +246,10 @@ func newIngest(t *testing.T) *ingestFixture {
 	parts := part.NewService()
 	seedMaster(t, db, []string{"cust_x"}, map[string][]string{"part_x": {"part_x-c01"}})
 	rec := &ingestRecorder{}
+	tr := &fakeTracer{}
 	svc := plcevent.NewService(db, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec)
-	return &ingestFixture{t: t, db: db, svc: svc, rec: rec}
+		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec, tr)
+	return &ingestFixture{t: t, db: db, svc: svc, rec: rec, tr: tr}
 }
 
 func (f *ingestFixture) ingest(lines ...string) model.IngestResponse {
@@ -416,5 +430,56 @@ func TestIngestRejectsUnknownMasterData(t *testing.T) {
 		if got := f.count(sql); got != n {
 			t.Errorf("%s = %d, want %d", sql, got, n)
 		}
+	}
+}
+
+func TestIngestTracesEveryLine(t *testing.T) {
+	f := newIngest(t)
+	rc := reqctx.New(context.Background(), "req_tr", nil, nil)
+	rc.RunID = "run_1"
+	body := strings.Join([]string{
+		evLine("ok1", "tool_ready", "job_1", 0, ""),
+		evLine("ok1", "tool_ready", "job_1", 0, ""),
+		`{"xid":"bad1","timestamp":`,
+		strings.Replace(evLine("up1", "tool_ready", "job_1", 1, ""), `"part_x"`, `"part_9999"`, 1),
+	}, "\n")
+	if _, err := f.svc.Ingest(rc, []byte(body), true); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.tr.traces) != 4 {
+		t.Fatalf("traces = %d, want one per non-blank line", len(f.tr.traces))
+	}
+	want := []struct{ xid, status, code string }{
+		{"ok1", "accepted", ""}, {"ok1", "duplicate", ""}, {"bad1", "rejected", "MES-PLC-001"}, {"up1", "rejected", "MES-PLC-010"},
+	}
+	for i, w := range want {
+		tr := f.tr.traces[i]
+		if tr.XID != w.xid || tr.Status != w.status || tr.Code != w.code || tr.Line != i+1 || tr.RequestID != "req_tr" || tr.RunID != "run_1" {
+			t.Errorf("trace %d = %+v, want %+v", i, tr, w)
+		}
+		if tr.Payload == "" || tr.DurationUs <= 0 || tr.ID == "" {
+			t.Errorf("trace %d missing payload/duration/id", i)
+		}
+	}
+	names := map[string]model.Span{}
+	for _, s := range f.tr.traces[0].Spans {
+		names[s.Name] = s
+	}
+	for _, n := range []string{"parse", "store.transaction", "lookup.customer", "lookup.part", "order.lock", "order.record_event", "order.apply"} {
+		if _, ok := names[n]; !ok {
+			t.Errorf("accepted trace lacks span %q (has %v)", n, f.tr.traces[0].Spans)
+		}
+	}
+	if ok := f.tr.traces[0]; ok.JobID != "job_1" || ok.PartID != "part_x" || ok.MachineID != "press_01" || ok.EventType != "tool_ready" {
+		t.Errorf("identity = %+v", ok)
+	}
+	var lookup *model.Span
+	for i, s := range f.tr.traces[3].Spans {
+		if s.Name == "lookup.part" {
+			lookup = &f.tr.traces[3].Spans[i]
+		}
+	}
+	if lookup == nil || lookup.Status != "error" || !strings.Contains(lookup.Error, "part_9999") {
+		t.Errorf("unknown-part trace should show a failed lookup.part span: %+v", f.tr.traces[3].Spans)
 	}
 }
