@@ -29,9 +29,10 @@ const (
 
 // Store is the Postgres-backed persistence for PLC events.
 type Store struct {
-	pool   *pgxpool.Pool
-	window plc.Window
-	dsn    string
+	pool     *pgxpool.Pool
+	window   plc.Window
+	dsn      string
+	eventIDs map[plc.EventType]string // registry name → event.id, loaded at Open
 }
 
 // Open connects, applies pending migrations and seeds the event registry.
@@ -55,6 +56,10 @@ func Open(ctx context.Context, dsn string, maxConns int32, w plc.Window) (*Store
 		return nil, err
 	}
 	if err := s.seed(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if err := s.loadEventIDs(ctx); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -116,6 +121,23 @@ func (s *Store) seed(ctx context.Context) error {
 		return fmt.Errorf("store: seed: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) loadEventIDs(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT name, id FROM event`)
+	if err != nil {
+		return fmt.Errorf("store: load event ids: %w", err)
+	}
+	defer rows.Close()
+	s.eventIDs = map[plc.EventType]string{}
+	for rows.Next() {
+		var name, id string
+		if err := rows.Scan(&name, &id); err != nil {
+			return fmt.Errorf("store: load event ids: %w", err)
+		}
+		s.eventIDs[plc.EventType(name)] = id
+	}
+	return rows.Err()
 }
 
 // Registry returns the event types stored in the event table.
