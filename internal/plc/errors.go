@@ -29,6 +29,8 @@ const (
 const (
 	CodeBodyTooLarge           Code = "MES-REQ-001"
 	CodeUnsupportedContentType Code = "MES-REQ-002"
+	CodeInvalidQuery           Code = "MES-REQ-003"
+	CodeNotFound               Code = "MES-REQ-004"
 	CodeDBUnavailable          Code = "MES-DB-001"
 )
 

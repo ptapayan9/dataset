@@ -20,11 +20,12 @@ import (
 
 // fakeStore records calls; dup marks xids to report as duplicates.
 type fakeStore struct {
-	mu       sync.Mutex
-	ingested []string
-	rejected []plc.Code
-	dup      map[string]bool
-	err      error
+	mu         sync.Mutex
+	ingested   []string
+	rejected   []plc.Code
+	dup        map[string]bool
+	err        error
+	lastFilter store.CycleFilter
 }
 
 func (f *fakeStore) IngestLine(_ context.Context, _ string, e plc.Event, faults []plc.Fault) (store.LineResult, error) {

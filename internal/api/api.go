@@ -15,11 +15,15 @@ import (
 
 const requestIDHeader = "X-Request-ID"
 
-// Ingester is what the API needs from persistence.
+// Ingester is what the API needs from persistence: ingest plus the read queries.
 type Ingester interface {
 	IngestLine(ctx context.Context, requestID string, e plc.Event, faults []plc.Fault) (store.LineResult, error)
 	RecordRejected(ctx context.Context, requestID, sourceID string, code plc.Code, detail string, raw []byte) error
 	Ping(ctx context.Context) error
+	CycleSummary(ctx context.Context) (store.Summary, error)
+	ListCycles(ctx context.Context, f store.CycleFilter) (store.CyclePage, error)
+	GetOrder(ctx context.Context, jobID string) (store.OrderView, error)
+	FaultSummary(ctx context.Context) ([]store.FaultCount, error)
 }
 
 type server struct {
@@ -38,6 +42,10 @@ func New(st Ingester, reg plc.Registry, log *slog.Logger, maxBody int64) http.Ha
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", s.handleReady)
+	mux.HandleFunc("GET /v1/cycles/summary", s.handleCycleSummary)
+	mux.HandleFunc("GET /v1/cycles", s.handleListCycles)
+	mux.HandleFunc("GET /v1/orders/{job_id}", s.handleGetOrder)
+	mux.HandleFunc("GET /v1/faults/summary", s.handleFaultSummary)
 	return s.withRequestContext(mux)
 }
 

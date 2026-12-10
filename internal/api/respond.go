@@ -14,6 +14,8 @@ func statusFor(code plc.Code) int {
 		return http.StatusRequestEntityTooLarge
 	case plc.CodeUnsupportedContentType:
 		return http.StatusUnsupportedMediaType
+	case plc.CodeNotFound:
+		return http.StatusNotFound
 	case plc.CodeDBUnavailable:
 		return http.StatusServiceUnavailable
 	}
