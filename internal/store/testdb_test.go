@@ -13,7 +13,8 @@ const defaultTestDSN = "postgres://mes:mes@localhost:5432/mes_test?sslmode=disab
 
 var testWindow = plc.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}
 
-// newTestStore opens the test database, skipping when it isn't reachable, and
+// newTestStore opens the test database, skipping when it isn't reachable
+// (failing instead when MES_REQUIRE_DB is set), and
 // empties every table except the event registry.
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
@@ -25,6 +26,9 @@ func newTestStore(t *testing.T) *Store {
 	defer cancel()
 	s, err := Open(ctx, dsn, 30, testWindow)
 	if err != nil {
+		if os.Getenv("MES_REQUIRE_DB") != "" {
+			t.Fatalf("test database unavailable: %v", err)
+		}
 		t.Skipf("test database unavailable: %v", err)
 	}
 	t.Cleanup(s.Close)
