@@ -78,6 +78,7 @@ CREATE TABLE cycle (
     started_at        timestamptz,
     completed_at      timestamptz,
     duration_seconds  integer,
+    cycle_time_seconds numeric, -- as reported by the PLC on completion
     quantity          numeric,
     status            text NOT NULL,
     deviation_seconds integer NOT NULL DEFAULT 0,

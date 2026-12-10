@@ -94,6 +94,17 @@ func (s *Store) IngestLine(ctx context.Context, requestID string, e plc.Event, f
 	if err := applyOrderChanges(ctx, tx, e, order, eventID, customerID, partID); err != nil {
 		return LineResult{}, fmt.Errorf("ingest %s: update order: %w", e.XID, err)
 	}
+	if e.Type == plc.TypeCycleStart || e.Type == plc.TypeCycleCompleted {
+		parentPartID := partID
+		if parentPartID == nil {
+			parentPartID = order.partID
+		}
+		cycleFaults, err := s.upsertCycle(ctx, tx, order.id, parentPartID, e, createdBy)
+		if err != nil {
+			return LineResult{}, fmt.Errorf("ingest %s: cycle: %w", e.XID, err)
+		}
+		faults = append(faults, cycleFaults...)
+	}
 	for _, f := range faults {
 		if err := insertFault(ctx, tx, requestID, e.XID, f.Code, f.Detail, nil); err != nil {
 			return LineResult{}, fmt.Errorf("ingest %s: record fault: %w", e.XID, err)
