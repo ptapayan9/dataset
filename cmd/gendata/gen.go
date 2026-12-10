@@ -45,6 +45,8 @@ type Expected struct {
 	DuplicateLines  int            `json:"duplicate_lines"` // byte-identical repeats → "duplicate"
 	ConflictLines   int            `json:"conflict_lines"`  // same xid, different payload → rejected
 	MaxDriftSeconds map[string]int `json:"max_drift_seconds"`
+	// Master is the reference data the lines refer to (written to its own file).
+	Master model.MasterData `json:"-"`
 }
 
 type srcEvent struct {
@@ -162,6 +164,7 @@ func Generate(in io.Reader, out io.Writer, seed int64) (Expected, error) {
 		return Expected{}, fmt.Errorf("gendata: flush: %w", err)
 	}
 	exp.Lines = len(lines)
+	exp.Master = masterData(events)
 	return exp, nil
 }
 
@@ -188,6 +191,37 @@ func readEvents(in io.Reader) ([]srcEvent, error) {
 		return nil, fmt.Errorf("gendata: read: %w", err)
 	}
 	return events, nil
+}
+
+// masterData lists every customer and part the events use, with each part's
+// full component set (the components componentID can pick), sorted.
+func masterData(events []srcEvent) model.MasterData {
+	customers := map[string]bool{}
+	materials := map[string]string{}
+	for i := range events {
+		e := &events[i]
+		if e.CustomerID != "" {
+			customers[e.CustomerID] = true
+		}
+		if e.PartID != "" && materials[e.PartID] == "" {
+			materials[e.PartID] = e.Material
+		}
+	}
+	md := model.MasterData{Customers: make([]string, 0, len(customers)), Parts: make([]model.MasterPart, 0, len(materials))}
+	for c := range customers {
+		md.Customers = append(md.Customers, c)
+	}
+	sort.Strings(md.Customers)
+	for p, mat := range materials {
+		n := minComponents + int(fnv32(p)%componentSpread)
+		comps := make([]string, 0, n)
+		for i := 1; i <= n; i++ {
+			comps = append(comps, fmt.Sprintf("%s-c%02d", p, i))
+		}
+		md.Parts = append(md.Parts, model.MasterPart{PartID: p, Material: mat, Components: comps})
+	}
+	sort.Slice(md.Parts, func(a, b int) bool { return md.Parts[a].PartID < md.Parts[b].PartID })
+	return md
 }
 
 // layoutCycles runs each machine one cycle at a time: cycles keep their

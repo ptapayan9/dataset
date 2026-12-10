@@ -46,6 +46,9 @@ echo "==> reset tables"
 docker compose exec -T postgres psql -q -U mes -d mes -c \
   "TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer CASCADE; DELETE FROM actor WHERE source_id <> 'admin'" >/dev/null
 
+echo "==> load master data (customers, parts, components)"
+"$BIN/plcsim" master -url "$BASE_URL" -file data/master_data.json >/dev/null || fail "master data"
+
 lines=$(jq .lines "$EXPECTED")
 dups=$(jq .duplicate_lines "$EXPECTED")
 conflicts=$(jq .conflict_lines "$EXPECTED")

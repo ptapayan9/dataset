@@ -260,3 +260,28 @@ func TestGeneratePhaseDetail(t *testing.T) {
 		t.Fatal("no failed cycles in fixture")
 	}
 }
+
+func TestGenerateMasterData(t *testing.T) {
+	_, exp, _ := generateSmall(t)
+	md := exp.Master
+	if len(md.Customers) != 1 || md.Customers[0] != "cust_helix" {
+		t.Fatalf("customers = %v", md.Customers)
+	}
+	if len(md.Parts) != 1 || md.Parts[0].PartID != "part_1020" || md.Parts[0].Material != "phenolic_prepreg" {
+		t.Fatalf("parts = %+v", md.Parts)
+	}
+	// every component a cycle in the output uses must be in the master data
+	lines, _, _ := generateSmall(t)
+	have := map[string]bool{}
+	for _, c := range md.Parts[0].Components {
+		have[c] = true
+	}
+	for _, l := range lines {
+		if c, ok := l.Metadata["component_id"].(string); ok && !have[c] {
+			t.Fatalf("component %s used but not in master data %v", c, md.Parts[0].Components)
+		}
+	}
+	if n := len(md.Parts[0].Components); n < 3 || n > 6 {
+		t.Fatalf("components = %d", n)
+	}
+}

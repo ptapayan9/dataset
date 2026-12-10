@@ -17,8 +17,9 @@ type client struct {
 	endpoint string
 	dryRun   bool
 
-	mu  sync.Mutex // serialises dry-run output from concurrent lanes
-	out io.Writer
+	mu    sync.Mutex // serialises dry-run output from concurrent lanes
+	out   io.Writer
+	runID string // sent as X-Run-ID so the service can trace a whole replay
 }
 
 func newClient(g globalFlags, out io.Writer) *client {
@@ -47,6 +48,9 @@ func (c *client) post(ctx context.Context, contentType string, body []byte) ([]b
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", contentType)
+	if c.runID != "" {
+		req.Header.Set(runIDHeader, c.runID)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {

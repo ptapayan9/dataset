@@ -5,6 +5,8 @@ import "time"
 // Ingest endpoint and the two body formats it accepts (design §6).
 const (
 	eventsPath        = "/v1/plc/events"
+	masterPath        = "/v1/master"
+	runIDHeader       = "X-Run-ID"
 	contentTypeJSON   = "application/json"
 	contentTypeNDJSON = "application/x-ndjson"
 )

@@ -18,6 +18,7 @@ import (
 	"github.com/ptapayan9/dataset/api/design/actor"
 	"github.com/ptapayan9/dataset/api/design/customer"
 	"github.com/ptapayan9/dataset/api/design/event"
+	"github.com/ptapayan9/dataset/api/design/masterdata"
 	"github.com/ptapayan9/dataset/api/design/part"
 	"github.com/ptapayan9/dataset/api/execution/order"
 	"github.com/ptapayan9/dataset/api/execution/plcevent"
@@ -146,13 +147,14 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics)
 		return routes.Deps{}, err
 	}
 	return routes.Deps{
-		Health:    health.NewHandler(health.NewService(ds)),
-		PLCEvent:  plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
-		Order:     order.NewHandler(orders),
-		Cycle:     cycle.NewHandler(cycles),
-		Fault:     fault.NewHandler(faults),
-		Analytics: analytics.NewHandler(analytics.NewService(m)),
-		Benchmark: benchmark.NewHandler(benchmark.NewService(ds, m, target)),
+		Health:     health.NewHandler(health.NewService(ds)),
+		PLCEvent:   plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
+		Order:      order.NewHandler(orders),
+		Cycle:      cycle.NewHandler(cycles),
+		Fault:      fault.NewHandler(faults),
+		Analytics:  analytics.NewHandler(analytics.NewService(m)),
+		Benchmark:  benchmark.NewHandler(benchmark.NewService(ds, m, target)),
+		MasterData: masterdata.NewHandler(masterdata.NewService(ds, customer.NewService(), parts)),
 		// scaffold:deps-wire
 	}, nil
 }

@@ -56,3 +56,24 @@ type ComponentSummary struct {
 	Open         int    `json:"open"`
 	MissingStart int    `json:"missing_start"`
 }
+
+// MasterData is reference data loaded from an ERP/PLM export: customers, and
+// parts with their components. Ingest rejects events that refer to anything else.
+type MasterData struct {
+	Customers []string     `json:"customers"`
+	Parts     []MasterPart `json:"parts"`
+}
+
+// MasterPart is a part number, its material and its component part numbers.
+type MasterPart struct {
+	PartID     string   `json:"part_id"`
+	Material   string   `json:"material"`
+	Components []string `json:"components"`
+}
+
+// MasterLoadResult counts what a master-data load wrote (existing rows are kept).
+type MasterLoadResult struct {
+	Customers  int `json:"customers"`
+	Parts      int `json:"parts"`
+	Components int `json:"components"`
+}
