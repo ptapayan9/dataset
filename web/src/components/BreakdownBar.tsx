@@ -1,5 +1,5 @@
 import type { Failure } from '../api'
-import { breakdownSegments, formatDuration } from '../format'
+import { breakdownSegments, formatDuration, humanize } from '../format'
 
 export function BreakdownBar({ failure }: { failure: Failure }) {
   const segments = breakdownSegments(failure.breakdown_seconds)
@@ -14,7 +14,7 @@ export function BreakdownBar({ failure }: { failure: Failure }) {
         {segments.map((s) => (
           <span key={s.key}>
             <i className={`swatch seg-${s.key}`} />
-            {s.key.replace('_', ' ')} {formatDuration(s.seconds)}
+            {humanize(s.key)} {formatDuration(s.seconds)}
           </span>
         ))}
       </div>

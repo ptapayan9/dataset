@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -30,5 +30,11 @@ describe('breakdownSegments', () => {
   })
   it('returns nothing for an empty breakdown', () => {
     expect(breakdownSegments({})).toEqual([])
+  })
+})
+
+describe('humanize', () => {
+  it('replaces every underscore', () => {
+    expect(humanize('material_wait_overrun')).toBe('material wait overrun')
   })
 })

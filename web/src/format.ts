@@ -32,3 +32,8 @@ export function breakdownSegments(b: Record<string, number>): Segment[] {
 export function formatPercent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`
 }
+
+/** "material_wait_overrun" → "material wait overrun". */
+export function humanize(code: string): string {
+  return code.replaceAll('_', ' ')
+}

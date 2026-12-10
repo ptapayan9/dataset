@@ -48,3 +48,4 @@ tr.selected { background: #ddf4ff; }
 .faults li.hard { border-left-color: var(--fail); }
 .faults li.soft { border-left-color: #bf8700; }
 button.more { margin-top: 10px; font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: #f6f8fa; cursor: pointer; }
+.nowrap { white-space: nowrap; }

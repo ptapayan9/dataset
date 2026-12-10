@@ -1,5 +1,5 @@
 import type { Cycle } from '../api'
-import { formatDeviation, formatDuration } from '../format'
+import { formatDeviation, formatDuration, humanize } from '../format'
 import { BreakdownBar } from './BreakdownBar'
 
 interface Props {
@@ -31,10 +31,10 @@ export function FailedCycles({ cycles, canLoadMore, onLoadMore }: Props) {
               <td className="mono">{c.cycle_id}</td>
               <td>{c.machine_id}</td>
               <td>{c.job_id}</td>
-              <td>{c.component_id}</td>
+              <td className="nowrap">{c.component_id}</td>
               <td className="num">{c.duration_seconds != null ? formatDuration(c.duration_seconds) : '—'}</td>
               <td className="num fail">{formatDeviation(c.deviation_seconds ?? 0)}</td>
-              <td>{c.failure?.reason_code.replace('_', ' ') ?? '—'}</td>
+              <td>{c.failure ? humanize(c.failure.reason_code) : '—'}</td>
               <td>{c.failure ? <BreakdownBar failure={c.failure} /> : <span className="muted">not reported</span>}</td>
             </tr>
           ))}
