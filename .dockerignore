@@ -8,4 +8,5 @@ data
 dataset.json
 infra
 docs
+!docs/MES-overview.html
 **/.terraform
