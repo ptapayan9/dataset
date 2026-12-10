@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,7 @@ commands:
   send     send one event
   cycle    send cycle_start + cycle_completed for one component run
   replay   stream an NDJSON file as concurrent PLC lanes
+  master   load master data (customers, parts, components) from a JSON file
 
 run "plcsim <command> -h" for flags`
 
@@ -69,6 +71,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSend(ctx, args[1:], stdout, stderr)
 	case "cycle":
 		return runCycle(ctx, args[1:], stdout, stderr)
+	case "master":
+		return runMaster(ctx, args[1:], stdout, stderr)
 	case "replay":
 		return runReplay(ctx, args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
@@ -166,4 +170,25 @@ func postEvent(ctx context.Context, c *client, ev Event, stdout io.Writer) error
 		return fmt.Errorf("write response: %w", err)
 	}
 	return nil
+}
+
+// runMaster posts a master-data file (gendata writes data/master_data.json).
+func runMaster(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs, g := newFlagSet("master", stderr)
+	file := fs.String("file", "data/master_data.json", "master data JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	body, err := os.ReadFile(*file)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errInvalidFlag, err)
+	}
+	c := newClient(*g, stdout)
+	c.endpoint = strings.TrimRight(g.url, "/") + masterPath
+	resp, err := c.post(ctx, "application/json", body)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(withNewline(resp))
+	return err
 }

@@ -15,6 +15,7 @@ import (
 type Context struct {
 	context.Context
 	ID      string
+	RunID   string // optional X-Run-ID from the client (a replay), for tracing
 	Log     *slog.Logger
 	Request *http.Request
 	tx      pgx.Tx

@@ -112,7 +112,11 @@ func runReplay(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	sum := replay(ctx, newClient(*g, stdout), lanes, o, log)
+	c := newClient(*g, stdout)
+	c.runID = newID("run_")
+	log.Info("replay_started", slog.String("run_id", c.runID))
+	fmt.Fprintf(stderr, "run id:      %s\n", c.runID)
+	sum := replay(ctx, c, lanes, o, log)
 	if err := sum.write(stderr); err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}

@@ -15,6 +15,7 @@ type Config struct {
 	MaxBodyBytes int64
 	CycleMin     time.Duration
 	CycleMax     time.Duration
+	TraceKeep    int64 // newest traces kept; older ones are pruned
 }
 
 // Dev defaults match docker-compose.yml, so the server runs with no setup.
@@ -25,6 +26,7 @@ const (
 	defaultMaxBodyBytes = 10 << 20
 	defaultCycleMin     = 5 * time.Minute
 	defaultCycleMax     = 15 * time.Minute
+	defaultTraceKeep    = 200_000
 )
 
 var errInvalidConfig = errors.New("config: invalid")
@@ -40,6 +42,9 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.DBMaxConns = int32(maxConns)
 	if cfg.MaxBodyBytes, err = intVar(getenv, "MES_MAX_BODY_BYTES", defaultMaxBodyBytes); err != nil {
+		return Config{}, err
+	}
+	if cfg.TraceKeep, err = intVar(getenv, "MES_TRACE_KEEP", defaultTraceKeep); err != nil {
 		return Config{}, err
 	}
 	if cfg.CycleMin, err = durationVar(getenv, "MES_CYCLE_MIN", defaultCycleMin); err != nil {

@@ -21,6 +21,13 @@ extra cycle data that lets the MES explain *why* a cycle took as long as it did.
 }
 ```
 
+## Master data must exist first
+
+`customer_id`, `part_id` and `metadata.component_id` must refer to customers and parts already
+loaded with `POST /v1/master`. A line naming anything unknown is rejected — `MES-PLC-010`
+(part), `MES-PLC-011` (customer), `MES-PLC-012` (component) — and shows up in Tracing with the
+failing lookup highlighted. Load new parts before the PLC starts sending them.
+
 ## `cycle_start` / `cycle_completed`
 
 Both carry `metadata.cycle_id` and `metadata.component_id`. `cycle_completed` also carries

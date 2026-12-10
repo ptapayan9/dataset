@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,7 +21,13 @@ import (
 	"github.com/ptapayan9/dataset/lib/response"
 )
 
-const requestIDHeader = "X-Request-ID"
+const (
+	requestIDHeader = "X-Request-ID"
+	runIDHeader     = "X-Run-ID"
+)
+
+// validRunID bounds client-supplied run ids (they are stored and filtered on).
+var validRunID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // statusClientClosedRequest marks requests the client abandoned (nginx's 499):
 // not a server failure, so it never counts toward the 5xx error rate.
@@ -124,6 +131,9 @@ func Wrap(rt Route, db *datastore.DB, log *slog.Logger) http.Handler {
 		w.Header().Set(requestIDHeader, id)
 		reqLog := log.With(slog.String("request_id", id))
 		rc := reqctx.New(r.Context(), id, reqLog, r)
+		if run := r.Header.Get(runIDHeader); validRunID.MatchString(run) {
+			rc.RunID = run
+		}
 		rec := &statusRecorder{ResponseWriter: w}
 
 		var (

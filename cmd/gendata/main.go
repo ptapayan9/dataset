@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func main() {
@@ -25,6 +26,8 @@ func run(log *slog.Logger) error {
 	outPath := flag.String("out", "data/plc_events_v2.jsonl", "generated NDJSON")
 	expPath := flag.String("expected", "data/plc_events_v2.expected.json", "totals the service should end up with")
 	seed := flag.Int64("seed", 42, "seed for simulated failure breakdowns")
+	faultsPath := flag.String("faults", "data/plc_faults.jsonl", "deliberately bad PLC lines for tracing (written with .expected.json)")
+	masterPath := flag.String("master", "data/master_data.json", "master data (customers, parts, components) the lines refer to")
 	flag.Parse()
 
 	in, err := os.Open(*inPath)
@@ -39,7 +42,14 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	exp, err := Generate(in, out, *seed)
+	fout, err := os.Create(*faultsPath)
+	if err != nil {
+		return err
+	}
+	exp, err := GenerateWithFaults(in, out, fout, *seed)
+	if cerr := fout.Close(); err == nil {
+		err = cerr
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -52,6 +62,20 @@ func run(log *slog.Logger) error {
 	}
 	if err := os.WriteFile(*expPath, append(b, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write expected: %w", err)
+	}
+	fb, err := json.MarshalIndent(exp.Faults, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(strings.TrimSuffix(*faultsPath, ".jsonl")+".expected.json", append(fb, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write fault expectations: %w", err)
+	}
+	mb, err := json.MarshalIndent(exp.Master, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*masterPath, append(mb, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write master data: %w", err)
 	}
 	log.Info("gendata_done", slog.String("out", *outPath), slog.Int("lines", exp.Lines), slog.Int("cycles", exp.Cycles),
 		slog.Int("passed", exp.Passed), slog.Int("failed", exp.Failed),

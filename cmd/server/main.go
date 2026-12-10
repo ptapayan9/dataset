@@ -12,12 +12,16 @@ import (
 	"syscall"
 	"time"
 
+	libtracing "github.com/ptapayan9/dataset/lib/tracing"
+
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/ptapayan9/dataset/api/common/benchmark"
 	"github.com/ptapayan9/dataset/api/common/health"
+	"github.com/ptapayan9/dataset/api/common/tracing"
 	"github.com/ptapayan9/dataset/api/design/actor"
 	"github.com/ptapayan9/dataset/api/design/customer"
 	"github.com/ptapayan9/dataset/api/design/event"
+	"github.com/ptapayan9/dataset/api/design/masterdata"
 	"github.com/ptapayan9/dataset/api/design/part"
 	"github.com/ptapayan9/dataset/api/execution/order"
 	"github.com/ptapayan9/dataset/api/execution/plcevent"
@@ -40,6 +44,11 @@ const (
 	writeTimeout      = 60 * time.Second
 	// metricsSampleEvery is how often rolling rates are sampled.
 	metricsSampleEvery = 5 * time.Second
+	// Trace recording: queue size, rows per COPY, max delay, prune cadence.
+	traceBuffer     = 50_000
+	traceBatch      = 500
+	traceFlushEvery = 500 * time.Millisecond
+	tracePruneEvery = time.Minute
 )
 
 // @title			MES PLC ingest
@@ -78,7 +87,14 @@ func run(log *slog.Logger) error {
 
 	m := metrics.New(time.Now())
 	go sampleMetrics(ctx, m)
-	deps, err := wire(startCtx, ds, cfg, m)
+	traces := tracing.NewService(ds)
+	recorder := libtracing.NewRecorder(traces, libtracing.Options{Buffer: traceBuffer, BatchSize: traceBatch, FlushEvery: traceFlushEvery}, log)
+	recCtx, stopRecorder := context.WithCancel(ctx)
+	recorderDone := make(chan struct{})
+	go func() { recorder.Run(recCtx); close(recorderDone) }()
+	defer func() { stopRecorder(); <-recorderDone }() // however we exit, the last traces are written first
+	go pruneTraces(ctx, traces, cfg.TraceKeep, log)
+	deps, err := wire(startCtx, ds, cfg, m, recorder, traces)
 	if err != nil {
 		return err
 	}
@@ -115,6 +131,24 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
+// pruneTraces keeps only the newest traces, checking every tracePruneEvery.
+func pruneTraces(ctx context.Context, traces tracing.Service, keep int64, log *slog.Logger) {
+	t := time.NewTicker(tracePruneEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if n, err := traces.Prune(ctx, int(keep)); err != nil {
+				log.WarnContext(ctx, "trace_prune_failed", slog.Any("error", err))
+			} else if n > 0 {
+				log.InfoContext(ctx, "traces_pruned", slog.Int64("count", n))
+			}
+		}
+	}
+}
+
 // sampleMetrics feeds the rolling requests/s and events/s until ctx ends.
 func sampleMetrics(ctx context.Context, m *metrics.Metrics) {
 	t := time.NewTicker(metricsSampleEvery)
@@ -131,7 +165,7 @@ func sampleMetrics(ctx context.Context, m *metrics.Metrics) {
 }
 
 // wire builds every service with its dependencies, then the handlers.
-func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics) (routes.Deps, error) {
+func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics, rec *libtracing.Recorder, traces tracing.Service) (routes.Deps, error) {
 	events, err := event.NewService(ctx, ds)
 	if err != nil {
 		return routes.Deps{}, err
@@ -140,19 +174,21 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics)
 	faults := fault.NewService(ds)
 	orders := order.NewService()
 	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
-	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m)
+	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m, rec)
 	target, err := benchTarget(ctx, cfg)
 	if err != nil {
 		return routes.Deps{}, err
 	}
 	return routes.Deps{
-		Health:    health.NewHandler(health.NewService(ds)),
-		PLCEvent:  plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
-		Order:     order.NewHandler(orders),
-		Cycle:     cycle.NewHandler(cycles),
-		Fault:     fault.NewHandler(faults),
-		Analytics: analytics.NewHandler(analytics.NewService(m)),
-		Benchmark: benchmark.NewHandler(benchmark.NewService(ds, m, target)),
+		Health:     health.NewHandler(health.NewService(ds)),
+		PLCEvent:   plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
+		Order:      order.NewHandler(orders),
+		Cycle:      cycle.NewHandler(cycles),
+		Fault:      fault.NewHandler(faults),
+		Analytics:  analytics.NewHandler(analytics.NewService(m)),
+		Benchmark:  benchmark.NewHandler(benchmark.NewService(ds, m, target)),
+		MasterData: masterdata.NewHandler(masterdata.NewService(ds, customer.NewService(), parts)),
+		Tracing:    tracing.NewHandler(traces),
 		// scaffold:deps-wire
 	}, nil
 }
@@ -180,7 +216,7 @@ func benchTarget(ctx context.Context, cfg Config) (benchmark.Target, error) {
 	}
 	parts := part.NewService()
 	ingest := plcevent.NewService(scratch, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax}), fault.NewService(scratch), nil)
+		cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax}), fault.NewService(scratch), nil, nil)
 	mux := http.NewServeMux()
 	route.Mount(mux, scratch, slog.New(slog.DiscardHandler), nil, plcevent.NewHandler(ingest, cfg.MaxBodyBytes).Routes())
 	reg := events.Registry()

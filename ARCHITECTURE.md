@@ -16,11 +16,11 @@ cmd/
 api/<domain>/<entity>/      one package per entity, grouped by domain:
   execution/                runtime / shop floor: plcevent (ingest), order
   quality/                  cycle (5–15 min judgement), fault (bad PLC data), analytics
-  design/                   master data: event (type registry), part, customer, actor
-  common/                   health, benchmark (live software metrics, capacity tests)
+  design/                   master data: event (type registry), part, customer, actor, masterdata (bulk load)
+  common/                   health, benchmark (live software metrics, capacity tests), tracing
 model/                      plain structs (json / db / validate tags); no logic, no api imports
 lib/                        shared plumbing only: reqctx, route, errorhandler, response,
-                            datastore, testdb, metrics (Prometheus)
+                            datastore, testdb, metrics (Prometheus), tracing (spans, async recorder)
 ops/prometheus.yml          Prometheus scrape config (docker compose)
 db/                         its own Go module: goose migrations + migrator
 docs/swagger/               generated OpenAPI spec (committed)
@@ -77,7 +77,15 @@ Master-data packages without endpoints (`design/*`) have no handler until they n
    client abandons is `499`, not a 5xx. Analytics endpoints read only; they never write.
    Capacity tests run a second ingest stack on the scratch schema `mes_bench`, which records
    no metrics and logs nothing, so a test never touches real data or skews the live numbers.
-7. **Schema changes are migrations** in `db/migrations`, named
+7. **Master data is checked, not created.** Ingest looks customers, parts and components up
+   (`Lookup`) and rejects unknown ones (`MES-PLC-010/011/012`); only `POST /v1/master` creates
+   them. Actors (operators, machines) are still created on first sight.
+8. **Tracing.** `plcevent` builds one trace per line (`lib/tracing.Builder`), timing each step
+   as a span, and hands it to `lib/tracing.Recorder`, which never blocks: it queues, writes
+   batches with `COPY` in the background, and drops (and counts) if the queue is full. The
+   `tracing` package owns the `trace` table, serves search/detail/summary, and prunes to
+   `MES_TRACE_KEEP`.
+9. **Schema changes are migrations** in `db/migrations`, named
    `<timestamp>_<TICKET>-<description>.sql`. App code never edits schema; the server runs
    `db.Up` at start. Reference data (event types, the `admin` actor) is seeded by migration.
 

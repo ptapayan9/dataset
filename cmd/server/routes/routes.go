@@ -5,6 +5,8 @@ package routes
 import (
 	"github.com/ptapayan9/dataset/api/common/benchmark"
 	"github.com/ptapayan9/dataset/api/common/health"
+	"github.com/ptapayan9/dataset/api/common/tracing"
+	"github.com/ptapayan9/dataset/api/design/masterdata"
 	"github.com/ptapayan9/dataset/api/execution/order"
 	"github.com/ptapayan9/dataset/api/execution/plcevent"
 	"github.com/ptapayan9/dataset/api/quality/analytics"
@@ -15,13 +17,15 @@ import (
 
 // Deps holds the built handlers, wired in cmd/server/main.go.
 type Deps struct {
-	Health    *health.Handler
-	PLCEvent  *plcevent.Handler
-	Order     *order.Handler
-	Cycle     *cycle.Handler
-	Fault     *fault.Handler
-	Analytics *analytics.Handler
-	Benchmark *benchmark.Handler
+	Health     *health.Handler
+	PLCEvent   *plcevent.Handler
+	Order      *order.Handler
+	Cycle      *cycle.Handler
+	Fault      *fault.Handler
+	Analytics  *analytics.Handler
+	Benchmark  *benchmark.Handler
+	MasterData *masterdata.Handler
+	Tracing    *tracing.Handler
 	// scaffold:deps
 }
 
@@ -41,6 +45,8 @@ func Registered(d Deps) []Entry {
 		{d.Fault.Routes(), "github.com/ptapayan9/dataset/api/quality/fault"},
 		{d.Analytics.Routes(), "github.com/ptapayan9/dataset/api/quality/analytics"},
 		{d.Benchmark.Routes(), "github.com/ptapayan9/dataset/api/common/benchmark"},
+		{d.MasterData.Routes(), "github.com/ptapayan9/dataset/api/design/masterdata"},
+		{d.Tracing.Routes(), "github.com/ptapayan9/dataset/api/common/tracing"},
 		// scaffold:register
 	}
 }

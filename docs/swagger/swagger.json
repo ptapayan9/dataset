@@ -348,6 +348,52 @@
                 }
             }
         },
+        "/v1/master": {
+            "post": {
+                "description": "Idempotent upsert, e.g. from an ERP/PLM export. PLC events that refer to a customer, part or component not loaded here are rejected (MES-PLC-010/011/012).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "design"
+                ],
+                "summary": "Load master data (customers, parts and their components)",
+                "parameters": [
+                    {
+                        "description": "customers and parts",
+                        "name": "master",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.MasterData"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.MasterLoadResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/orders/{job_id}": {
             "get": {
                 "produces": [
@@ -440,6 +486,172 @@
                     }
                 }
             }
+        },
+        "/v1/traces": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Search traces, newest first",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "accepted, duplicate, rejected or error",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "error code, e.g. MES-PLC-010",
+                        "name": "code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "job",
+                        "name": "job_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "cycle",
+                        "name": "cycle_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "part",
+                        "name": "part_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "press",
+                        "name": "machine_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "PLC event id",
+                        "name": "xid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "HTTP request id",
+                        "name": "request_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "replay run id (X-Run-ID)",
+                        "name": "run_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "free text: xid prefix, or exact job/part/cycle/press/request/run/code",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1-500 (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.TracePage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/traces/summary": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "Trace counts by status, code and run, plus a per-minute timeline",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "window in minutes, 1-1440 (default 60)",
+                        "name": "minutes",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.TraceSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/traces/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "common"
+                ],
+                "summary": "One trace with its spans, soft faults and raw payload",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "trace id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.Trace"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -454,6 +666,9 @@
                 "MES-PLC-006",
                 "MES-PLC-008",
                 "MES-PLC-009",
+                "MES-PLC-010",
+                "MES-PLC-011",
+                "MES-PLC-012",
                 "MES-PLC-101",
                 "MES-PLC-102",
                 "MES-PLC-103",
@@ -466,7 +681,10 @@
                 "MES-DB-001"
             ],
             "x-enum-comments": {
-                "CodeInvalidValue": "NUL characters or over-long identifiers Postgres can't store"
+                "CodeInvalidValue": "NUL characters or over-long identifiers Postgres can't store",
+                "CodeUnknownComponent": "metadata.component_id not in the part master data",
+                "CodeUnknownCustomer": "customer_id not in the customer master data",
+                "CodeUnknownPart": "part_id not in the part master data"
             },
             "x-enum-descriptions": [
                 "",
@@ -477,6 +695,9 @@
                 "",
                 "",
                 "NUL characters or over-long identifiers Postgres can't store",
+                "part_id not in the part master data",
+                "customer_id not in the customer master data",
+                "metadata.component_id not in the part master data",
                 "",
                 "",
                 "",
@@ -497,6 +718,9 @@
                 "CodeUnknownEventType",
                 "CodeDuplicateConflict",
                 "CodeInvalidValue",
+                "CodeUnknownPart",
+                "CodeUnknownCustomer",
+                "CodeUnknownComponent",
                 "CodeMachineIDMissing",
                 "CodePartMismatch",
                 "CodeCustomerMismatch",
@@ -795,6 +1019,21 @@
                 }
             }
         },
+        "model.Fault": {
+            "type": "object",
+            "required": [
+                "code",
+                "detail"
+            ],
+            "properties": {
+                "code": {
+                    "$ref": "#/definitions/errorhandler.Code"
+                },
+                "detail": {
+                    "type": "string"
+                }
+            }
+        },
         "model.FaultCount": {
             "type": "object",
             "required": [
@@ -1066,6 +1305,83 @@
                 },
                 "passed": {
                     "type": "integer"
+                }
+            }
+        },
+        "model.MasterData": {
+            "type": "object",
+            "required": [
+                "customers",
+                "parts"
+            ],
+            "properties": {
+                "customers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.MasterPart"
+                    }
+                }
+            }
+        },
+        "model.MasterLoadResult": {
+            "type": "object",
+            "required": [
+                "components",
+                "customers",
+                "parts"
+            ],
+            "properties": {
+                "components": {
+                    "type": "integer"
+                },
+                "customers": {
+                    "type": "integer"
+                },
+                "parts": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.MasterPart": {
+            "type": "object",
+            "required": [
+                "components",
+                "material",
+                "part_id"
+            ],
+            "properties": {
+                "components": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "material": {
+                    "type": "string"
+                },
+                "part_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.NamedCount": {
+            "type": "object",
+            "required": [
+                "count",
+                "name"
+            ],
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -1422,6 +1738,34 @@
                 }
             }
         },
+        "model.Span": {
+            "type": "object",
+            "required": [
+                "duration_us",
+                "error",
+                "name",
+                "start_us",
+                "status"
+            ],
+            "properties": {
+                "duration_us": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_us": {
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "ok | error",
+                    "type": "string"
+                }
+            }
+        },
         "model.StageLatency": {
             "type": "object",
             "required": [
@@ -1549,6 +1893,182 @@
                     "type": "string"
                 },
                 "total_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.Trace": {
+            "type": "object",
+            "required": [
+                "code",
+                "component_id",
+                "customer_id",
+                "cycle_id",
+                "duration_us",
+                "event_type",
+                "id",
+                "job_id",
+                "line",
+                "machine_id",
+                "message",
+                "part_id",
+                "payload",
+                "request_id",
+                "run_id",
+                "soft_faults",
+                "spans",
+                "started_at",
+                "status",
+                "xid"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "component_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "cycle_id": {
+                    "type": "string"
+                },
+                "duration_us": {
+                    "type": "integer"
+                },
+                "event_type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "line": {
+                    "type": "integer"
+                },
+                "machine_id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "part_id": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "soft_faults": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Fault"
+                    }
+                },
+                "spans": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Span"
+                    }
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "accepted | duplicate | rejected | error",
+                    "type": "string"
+                },
+                "xid": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.TraceBucket": {
+            "type": "object",
+            "required": [
+                "accepted",
+                "minute",
+                "other",
+                "problems"
+            ],
+            "properties": {
+                "accepted": {
+                    "type": "integer"
+                },
+                "minute": {
+                    "type": "string"
+                },
+                "other": {
+                    "description": "duplicates",
+                    "type": "integer"
+                },
+                "problems": {
+                    "description": "rejected or error",
+                    "type": "integer"
+                }
+            }
+        },
+        "model.TracePage": {
+            "type": "object",
+            "required": [
+                "next_cursor",
+                "traces"
+            ],
+            "properties": {
+                "next_cursor": {
+                    "type": "string"
+                },
+                "traces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Trace"
+                    }
+                }
+            }
+        },
+        "model.TraceSummary": {
+            "type": "object",
+            "required": [
+                "by_code",
+                "by_status",
+                "runs",
+                "timeline",
+                "total"
+            ],
+            "properties": {
+                "by_code": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.NamedCount"
+                    }
+                },
+                "by_status": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.NamedCount"
+                    }
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.NamedCount"
+                    }
+                },
+                "timeline": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.TraceBucket"
+                    }
+                },
+                "total": {
                     "type": "integer"
                 }
             }

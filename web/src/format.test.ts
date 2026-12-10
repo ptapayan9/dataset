@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax, formatDetail, formatBytes, formatMicros } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax, formatDetail, formatBytes, formatMicros, waterfall, prettyPayload } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -109,5 +109,23 @@ describe('formatMicros', () => {
     expect(formatMicros(35.2)).toBe('35 µs')
     expect(formatMicros(2140)).toBe('2.1 ms')
     expect(formatMicros(0)).toBe('—')
+  })
+})
+
+describe('waterfall', () => {
+  it('positions spans as % of the trace duration', () => {
+    const rows = waterfall([{ name: 'parse', start_us: 0, duration_us: 100, status: 'ok', error: '' }, { name: 'store', start_us: 250, duration_us: 750, status: 'error', error: 'x' }], 1000)
+    expect(rows[0]).toMatchObject({ left: 0, width: 10 })
+    expect(rows[1]).toMatchObject({ left: 25, width: 75 })
+  })
+  it('keeps a tiny span visible', () => {
+    expect(waterfall([{ name: 'a', start_us: 0, duration_us: 0, status: 'ok', error: '' }], 1000)[0].width).toBeGreaterThan(0)
+  })
+})
+
+describe('prettyPayload', () => {
+  it('indents valid JSON and leaves broken lines as they are', () => {
+    expect(prettyPayload('{"a":1}')).toBe('{\n  "a": 1\n}')
+    expect(prettyPayload('{"xid":')).toBe('{"xid":')
   })
 })

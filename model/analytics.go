@@ -106,3 +106,72 @@ type CyclePoint struct {
 	MachineID       string    `json:"machine_id"`
 	ComponentID     string    `json:"component_id"`
 }
+
+// Trace is one PLC line's trip through ingest: identity, outcome, and the
+// timed steps (spans) it took. Debugging starts here.
+type Trace struct {
+	ID          string    `json:"id"`
+	RequestID   string    `json:"request_id"`
+	RunID       string    `json:"run_id"`
+	Line        int       `json:"line"`
+	XID         string    `json:"xid"`
+	EventType   string    `json:"event_type"`
+	JobID       string    `json:"job_id"`
+	PartID      string    `json:"part_id"`
+	CustomerID  string    `json:"customer_id"`
+	MachineID   string    `json:"machine_id"`
+	CycleID     string    `json:"cycle_id"`
+	ComponentID string    `json:"component_id"`
+	Status      string    `json:"status"` // accepted | duplicate | rejected | error
+	Code        string    `json:"code"`
+	Message     string    `json:"message"`
+	StartedAt   time.Time `json:"started_at"`
+	DurationUs  int64     `json:"duration_us"`
+	Spans       []Span    `json:"spans"`
+	SoftFaults  []Fault   `json:"soft_faults"`
+	Payload     string    `json:"payload"`
+}
+
+// Span is one timed step of a trace; StartUs is the offset from the trace start.
+type Span struct {
+	Name       string `json:"name"`
+	StartUs    int64  `json:"start_us"`
+	DurationUs int64  `json:"duration_us"`
+	Status     string `json:"status"` // ok | error
+	Error      string `json:"error"`
+}
+
+// TraceFilter selects traces; empty fields match everything.
+type TraceFilter struct {
+	Status, Code, JobID, CycleID, PartID, MachineID, XID, RequestID, RunID, Query, Cursor string
+	Limit                                                                                 int
+}
+
+// TracePage is one page of traces (newest first) without spans or payload.
+type TracePage struct {
+	Traces     []Trace `json:"traces"`
+	NextCursor string  `json:"next_cursor"`
+}
+
+// TraceSummary is counts for the tracing page's facets and timeline.
+type TraceSummary struct {
+	Total    int           `json:"total"`
+	ByStatus []NamedCount  `json:"by_status"`
+	ByCode   []NamedCount  `json:"by_code"`
+	Timeline []TraceBucket `json:"timeline"`
+	Runs     []NamedCount  `json:"runs"`
+}
+
+// NamedCount is a label and how many traces have it.
+type NamedCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// TraceBucket is traces per minute, split by outcome.
+type TraceBucket struct {
+	Minute   time.Time `json:"minute"`
+	Accepted int       `json:"accepted"`
+	Problems int       `json:"problems"` // rejected or error
+	Other    int       `json:"other"`    // duplicates
+}

@@ -183,3 +183,19 @@ func TestMountRecordsBytes(t *testing.T) {
 		t.Fatalf("bytes in %d out %d (body %d)", rec.bytesIn, rec.bytesOut, w.Body.Len())
 	}
 }
+
+func TestRunIDFromHeader(t *testing.T) {
+	var got string
+	h := route.Wrap(route.Route{Method: "POST", Pattern: "/v1/plc/events", Handler: func(rc *reqctx.Context) (any, error) {
+		got = rc.RunID
+		return "ok", nil
+	}}, nil, discard)
+	for in, want := range map[string]string{"run_579b9f5c3e34795c": "run_579b9f5c3e34795c", "bad id; drop table": "", strings.Repeat("a", 65): "", "": ""} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/plc/events", nil)
+		req.Header.Set("X-Run-ID", in)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if got != want {
+			t.Errorf("X-Run-ID %q → %q, want %q", in, got, want)
+		}
+	}
+}

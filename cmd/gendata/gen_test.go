@@ -260,3 +260,76 @@ func TestGeneratePhaseDetail(t *testing.T) {
 		t.Fatal("no failed cycles in fixture")
 	}
 }
+
+func TestGenerateMasterData(t *testing.T) {
+	_, exp, _ := generateSmall(t)
+	md := exp.Master
+	if len(md.Customers) != 1 || md.Customers[0] != "cust_helix" {
+		t.Fatalf("customers = %v", md.Customers)
+	}
+	if len(md.Parts) != 1 || md.Parts[0].PartID != "part_1020" || md.Parts[0].Material != "phenolic_prepreg" {
+		t.Fatalf("parts = %+v", md.Parts)
+	}
+	// every component a cycle in the output uses must be in the master data
+	lines, _, _ := generateSmall(t)
+	have := map[string]bool{}
+	for _, c := range md.Parts[0].Components {
+		have[c] = true
+	}
+	for _, l := range lines {
+		if c, ok := l.Metadata["component_id"].(string); ok && !have[c] {
+			t.Fatalf("component %s used but not in master data %v", c, md.Parts[0].Components)
+		}
+	}
+	if n := len(md.Parts[0].Components); n < 3 || n > 6 {
+		t.Fatalf("components = %d", n)
+	}
+}
+
+func TestGenerateFaults(t *testing.T) {
+	in, err := os.Open("testdata/small.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	var out, faults bytes.Buffer
+	exp, err := GenerateWithFaults(in, &out, &faults, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := exp.Faults
+	wantHard := []string{"MES-PLC-001", "MES-PLC-002", "MES-PLC-003", "MES-PLC-004", "MES-PLC-005", "MES-PLC-006",
+		"MES-PLC-008", "MES-PLC-009", "MES-PLC-010", "MES-PLC-011", "MES-PLC-012"}
+	for _, c := range wantHard {
+		if f.Rejected[c] == 0 {
+			t.Errorf("no %s faults", c)
+		}
+	}
+	for _, c := range []string{"MES-PLC-101", "MES-PLC-102", "MES-PLC-104"} {
+		if f.Soft[c] == 0 {
+			t.Errorf("no %s soft faults", c)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(faults.String()), "\n")
+	total := 0
+	for _, n := range f.Rejected {
+		total += n
+	}
+	if len(lines) != total+f.Accepted || f.Lines != len(lines) {
+		t.Fatalf("lines %d, rejected %d + accepted %d (expected.lines %d)", len(lines), total, f.Accepted, f.Lines)
+	}
+	// fault xids are traceable: all start with flt_ except the deliberate duplicate conflicts,
+	// which must be the generated (v2) line with only the quantity changed, so they reach the
+	// duplicate check instead of failing validation.
+	for _, l := range lines {
+		switch {
+		case strings.Contains(l, `"flt_`):
+		case strings.Contains(l, `"evt_`):
+			if !strings.Contains(l, `"cycle_id"`) || !strings.Contains(l, `"component_id"`) || strings.Contains(l, `"event_id"`) {
+				t.Fatalf("duplicate-conflict line is not in the v2 shape: %s", l)
+			}
+		default:
+			t.Fatalf("untraceable fault line: %s", l)
+		}
+	}
+}

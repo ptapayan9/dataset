@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
+
 	"errors"
 	"strings"
 	"testing"
@@ -200,6 +202,18 @@ type ingestFixture struct {
 	db  *datastore.DB
 	svc plcevent.Service
 	rec *ingestRecorder
+	tr  *fakeTracer
+}
+
+type fakeTracer struct {
+	mu     sync.Mutex
+	traces []model.Trace
+}
+
+func (f *fakeTracer) Record(t model.Trace) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.traces = append(f.traces, t)
 }
 
 type ingestRecorder struct {
@@ -230,10 +244,12 @@ func newIngest(t *testing.T) *ingestFixture {
 		t.Fatal(err)
 	}
 	parts := part.NewService()
+	seedMaster(t, db, []string{"cust_x"}, map[string][]string{"part_x": {"part_x-c01"}})
 	rec := &ingestRecorder{}
+	tr := &fakeTracer{}
 	svc := plcevent.NewService(db, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec)
-	return &ingestFixture{t: t, db: db, svc: svc, rec: rec}
+		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec, tr)
+	return &ingestFixture{t: t, db: db, svc: svc, rec: rec, tr: tr}
 }
 
 func (f *ingestFixture) ingest(lines ...string) model.IngestResponse {
@@ -355,5 +371,127 @@ func TestIngestConcurrentSameJob(t *testing.T) {
 		if got := f.count(sql); got != want {
 			t.Errorf("%s = %d, want %d", sql, got, want)
 		}
+	}
+}
+
+// seedMaster loads customers, parts and their components (master data).
+func seedMaster(t *testing.T, db *datastore.DB, customers []string, parts map[string][]string) {
+	t.Helper()
+	err := db.InTx(context.Background(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rc := reqctx.New(context.Background(), "seed", nil, nil).WithTx(tx)
+		for _, c := range customers {
+			if _, err := customer.NewService().FindOrCreate(rc, c, "test"); err != nil {
+				return err
+			}
+		}
+		for p, comps := range parts {
+			parent, err := part.NewService().FindOrCreate(rc, p, "carbon", nil, "test")
+			if err != nil {
+				return err
+			}
+			for _, c := range comps {
+				if _, err := part.NewService().FindOrCreate(rc, c, "carbon", parent, "test"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIngestRejectsUnknownMasterData(t *testing.T) {
+	f := newIngest(t)
+	cycle := `,"metadata":{"cycle_id":"cyc_u","component_id":"part_x-c99"}`
+	resp := f.ingest(
+		strings.Replace(evLine("u1", "tool_ready", "job_1", 0, ""), `"part_x"`, `"part_9999"`, 1),
+		strings.Replace(evLine("u2", "tool_ready", "job_1", 1, ""), `"cust_x"`, `"cust_ghost"`, 1),
+		evLine("u3", "cycle_start", "job_1", 2, cycle),
+		evLine("ok", "tool_ready", "job_1", 3, ""),
+	)
+	want := []string{"MES-PLC-010", "MES-PLC-011", "MES-PLC-012"}
+	if resp.Accepted != 1 || len(resp.Rejected) != 3 {
+		t.Fatalf("resp = %+v", resp)
+	}
+	for i, r := range resp.Rejected {
+		if string(r.Code) != want[i] || r.Line != i+1 {
+			t.Errorf("rejected[%d] = %+v, want %s on line %d", i, r, want[i], i+1)
+		}
+	}
+	for sql, n := range map[string]int{
+		`SELECT count(*) FROM manufacturing_order_event`:                                              1,
+		`SELECT count(*) FROM part WHERE source_id = 'part_9999'`:                                     0,
+		`SELECT count(*) FROM customer WHERE source_id = 'cust_ghost'`:                                0,
+		`SELECT count(*) FROM part WHERE source_id = 'part_x-c99'`:                                    0,
+		`SELECT count(*) FROM ingest_fault WHERE code IN ('MES-PLC-010','MES-PLC-011','MES-PLC-012')`: 3,
+	} {
+		if got := f.count(sql); got != n {
+			t.Errorf("%s = %d, want %d", sql, got, n)
+		}
+	}
+}
+
+func TestIngestTracesEveryLine(t *testing.T) {
+	f := newIngest(t)
+	rc := reqctx.New(context.Background(), "req_tr", nil, nil)
+	rc.RunID = "run_1"
+	body := strings.Join([]string{
+		evLine("ok1", "tool_ready", "job_1", 0, ""),
+		evLine("ok1", "tool_ready", "job_1", 0, ""),
+		`{"xid":"bad1","timestamp":`,
+		strings.Replace(evLine("up1", "tool_ready", "job_1", 1, ""), `"part_x"`, `"part_9999"`, 1),
+	}, "\n")
+	if _, err := f.svc.Ingest(rc, []byte(body), true); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.tr.traces) != 4 {
+		t.Fatalf("traces = %d, want one per non-blank line", len(f.tr.traces))
+	}
+	want := []struct{ xid, status, code string }{
+		{"ok1", "accepted", ""}, {"ok1", "duplicate", ""}, {"bad1", "rejected", "MES-PLC-001"}, {"up1", "rejected", "MES-PLC-010"},
+	}
+	for i, w := range want {
+		tr := f.tr.traces[i]
+		if tr.XID != w.xid || tr.Status != w.status || tr.Code != w.code || tr.Line != i+1 || tr.RequestID != "req_tr" || tr.RunID != "run_1" {
+			t.Errorf("trace %d = %+v, want %+v", i, tr, w)
+		}
+		if tr.Payload == "" || tr.DurationUs <= 0 || tr.ID == "" {
+			t.Errorf("trace %d missing payload/duration/id", i)
+		}
+	}
+	names := map[string]model.Span{}
+	for _, s := range f.tr.traces[0].Spans {
+		names[s.Name] = s
+	}
+	for _, n := range []string{"parse", "store.transaction", "lookup.customer", "lookup.part", "order.lock", "order.record_event", "order.apply"} {
+		if _, ok := names[n]; !ok {
+			t.Errorf("accepted trace lacks span %q (has %v)", n, f.tr.traces[0].Spans)
+		}
+	}
+	if ok := f.tr.traces[0]; ok.JobID != "job_1" || ok.PartID != "part_x" || ok.MachineID != "press_01" || ok.EventType != "tool_ready" {
+		t.Errorf("identity = %+v", ok)
+	}
+	var lookup *model.Span
+	for i, s := range f.tr.traces[3].Spans {
+		if s.Name == "lookup.part" {
+			lookup = &f.tr.traces[3].Spans[i]
+		}
+	}
+	if lookup == nil || lookup.Status != "error" || !strings.Contains(lookup.Error, "part_9999") {
+		t.Errorf("unknown-part trace should show a failed lookup.part span: %+v", f.tr.traces[3].Spans)
+	}
+}
+
+func TestAcceptedTraceCarriesSoftFaultCode(t *testing.T) {
+	f := newIngest(t)
+	f.ingest(strings.Replace(evLine("soft1", "tool_ready", "job_1", 0, ""), `"machine_id":"press_01"`, `"machine_id":null`, 1))
+	if len(f.tr.traces) != 1 {
+		t.Fatalf("traces = %d", len(f.tr.traces))
+	}
+	tr := f.tr.traces[0]
+	if tr.Status != "accepted" || tr.Code != "MES-PLC-101" || len(tr.SoftFaults) != 1 || tr.Message == "" {
+		t.Fatalf("trace = %+v (want accepted, code of the soft fault, so it is findable by code)", tr)
 	}
 }

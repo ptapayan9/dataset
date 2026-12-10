@@ -12,12 +12,23 @@ import (
 )
 
 // ResetScratch empties the capacity-test schema before a run (the event
-// registry and admin actor are seeded reference data and stay).
+// registry and admin actor are seeded reference data and stay), then loads the
+// synthetic master data the generated lines refer to.
 func ResetScratch(ctx context.Context, scratch *datastore.DB) error {
-	_, err := scratch.Pool.Exec(ctx, `
-		TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer CASCADE;
-		DELETE FROM actor WHERE source_id <> 'admin';`)
-	return err
+	b := &pgx.Batch{}
+	b.Queue(`TRUNCATE cycle, manufacturing_order_event, ingest_fault, manufacturing_order, part, customer CASCADE`)
+	b.Queue(`DELETE FROM actor WHERE source_id <> 'admin'`)
+	b.Queue(`INSERT INTO customer (id, source_id, name, created_by) VALUES ('bench_cust', 'bench_cust', 'bench_cust', 'benchmark')`)
+	b.Queue(`
+		INSERT INTO part (id, source_id, partnumber, material, created_by)
+		SELECT 'p_' || s, s, s, 'carbon_fiber_epoxy', 'benchmark'
+		FROM (SELECT format('bpart_%s', lpad(n::text, 3, '0')) AS s FROM generate_series(0, $1::int - 1) n) x`, benchParts)
+	b.Queue(`
+		INSERT INTO part (id, source_id, partnumber, material, parent_part_id, created_by)
+		SELECT 'c_' || p.source_id || '-c' || lpad(c::text, 2, '0'), p.source_id || '-c' || lpad(c::text, 2, '0'),
+		       p.source_id || '-c' || lpad(c::text, 2, '0'), 'carbon_fiber_epoxy', p.id, 'benchmark'
+		FROM part p, generate_series(1, $1::int) c WHERE p.parent_part_id IS NULL`, componentsPerPart)
+	return scratch.Pool.SendBatch(ctx, b).Close()
 }
 
 // dbInsertRun saves a result on the pool: a run has no request transaction

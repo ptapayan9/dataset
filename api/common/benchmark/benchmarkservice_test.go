@@ -40,7 +40,7 @@ func scratchTarget(t *testing.T) benchmark.Target {
 	}
 	parts := part.NewService()
 	ingest := plcevent.NewService(scratch, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
-		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(scratch), nil)
+		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(scratch), nil, nil)
 	mux := http.NewServeMux()
 	route.Mount(mux, scratch, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, plcevent.NewHandler(ingest, 10<<20).Routes())
 	return benchmark.Target{

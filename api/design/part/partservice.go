@@ -14,6 +14,9 @@ type Service interface {
 	// rc.Tx(). parentID makes the part a component of another part. Returns nil
 	// for an empty sourceID. Takes no row lock.
 	FindOrCreate(rc *reqctx.Context, sourceID, material string, parentID *string, createdBy string) (*string, error)
+	// Lookup returns the id of a part that already exists; it never creates one.
+	// Ingest uses it: parts are master data, and an unknown one is a PLC fault.
+	Lookup(rc *reqctx.Context, sourceID string) (id string, found bool, err error)
 }
 
 type service struct{}
@@ -30,4 +33,12 @@ func (service) FindOrCreate(rc *reqctx.Context, sourceID, material string, paren
 		return nil, fmt.Errorf("part %s: %w", sourceID, err)
 	}
 	return &id, nil
+}
+
+func (service) Lookup(rc *reqctx.Context, sourceID string) (string, bool, error) {
+	id, found, err := dbLookup(rc, sourceID)
+	if err != nil {
+		return "", false, fmt.Errorf("part %s: %w", sourceID, err)
+	}
+	return id, found, nil
 }

@@ -40,6 +40,7 @@ const (
 	linesPerJob          = 41 // one job_created + 20 cycles (start + completion)
 	failureEvery         = 3  // every third cycle carries a failure breakdown
 	benchMachines        = 8
+	benchParts           = 50 // synthetic part numbers bpart_000..049 (master data seeded per run)
 	componentsPerPart    = 4
 	benchCycleBaseSecond = 420
 )
@@ -271,7 +272,7 @@ func syntheticLines(n int, runID string, base time.Time) [][]byte {
 		lines = append(lines, b)
 	}
 	for job := 0; len(lines) < n; job++ {
-		jobID, partID := fmt.Sprintf("bjob_%05d", job), fmt.Sprintf("bpart_%03d", job%50)
+		jobID, partID := fmt.Sprintf("bjob_%05d", job), fmt.Sprintf("bpart_%03d", job%benchParts)
 		common := func(t string) map[string]any {
 			return map[string]any{"event_type": t, "job_id": jobID, "part_id": partID, "customer_id": "bench_cust",
 				"material": "carbon_fiber_epoxy", "customer": map[string]any{"facility": "la_01"}}

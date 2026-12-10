@@ -3,6 +3,7 @@ package cycle_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -98,6 +99,10 @@ func (f *fixture) record(orderID, partID string, e model.Event) []model.Fault {
 	f.t.Helper()
 	var faults []model.Fault
 	f.inTx(func(rc *reqctx.Context) error {
+		// components are master data: the test loads the one it uses
+		if _, err := part.NewService().FindOrCreate(rc, e.ComponentID, "carbon", &partID, "test"); err != nil {
+			return err
+		}
 		var err error
 		faults, err = f.svc.Record(rc, orderID, &partID, e, "test")
 		return err
@@ -188,6 +193,9 @@ func TestComponentConcurrentFirstSight(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			err := f.db.InTx(context.Background(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+				if _, err := part.NewService().FindOrCreate(reqctx.New(context.Background(), "r", nil, nil).WithTx(tx), "part_1-c09", "carbon", &p, "test"); err != nil {
+					return err
+				}
 				_, err := f.svc.Record(reqctx.New(context.Background(), "r", nil, nil).WithTx(tx), o, &p,
 					start(fmt.Sprintf("cyc_%02d", i), "part_1-c09", "press_01", baseTime), "test")
 				return err
@@ -287,4 +295,17 @@ func keys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func TestRecordUnknownComponent(t *testing.T) {
+	f := newFixture(t)
+	o, p := f.order("job_1")
+	err := f.db.InTx(context.Background(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		_, err := f.svc.Record(reqctx.New(context.Background(), "r", nil, nil).WithTx(tx), o, &p, start("cyc_x", "part_1-c77", "press_01", baseTime), "test")
+		return err
+	})
+	var e *errorhandler.Error
+	if !errors.As(err, &e) || e.Code != errorhandler.CodeUnknownComponent {
+		t.Fatalf("err = %v, want unknown component", err)
+	}
 }

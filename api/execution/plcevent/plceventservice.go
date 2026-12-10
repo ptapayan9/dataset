@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/ptapayan9/dataset/lib/datastore"
 	"github.com/ptapayan9/dataset/lib/errorhandler"
 	"github.com/ptapayan9/dataset/lib/reqctx"
+	"github.com/ptapayan9/dataset/lib/tracing"
 	"github.com/ptapayan9/dataset/model"
 )
 
@@ -51,7 +53,25 @@ type service struct {
 	cycles    cycle.Service
 	faults    fault.Service
 	recorder  Recorder
+	tracer    Tracer
 }
+
+// Tracer receives one finished trace per line (lib/tracing.Recorder implements it).
+type Tracer interface {
+	Record(model.Trace)
+}
+
+// Trace outcomes and span names.
+const (
+	traceAccepted   = "accepted"
+	traceDuplicate  = "duplicate"
+	traceRejected   = "rejected"
+	traceError      = "error"
+	spanParse       = "parse"
+	spanTransaction = "store.transaction"
+	spanFaultRecord = "fault.record_rejection"
+	maxTracePayload = 8 << 10
+)
 
 // Recorder receives line outcomes and per-line stage timing (lib/metrics implements it).
 type Recorder interface {
@@ -65,10 +85,10 @@ const (
 	stageStore = "store"
 )
 
-// NewService wires ingest to the services that own each table. rec may be nil.
+// NewService wires ingest to the services that own each table. rec and tr may be nil.
 func NewService(db *datastore.DB, ev event.Service, cu customer.Service, pa part.Service, ac actor.Service,
-	or order.Service, cy cycle.Service, fa fault.Service, rec Recorder) Service {
-	return &service{db: db, events: ev, customers: cu, parts: pa, actors: ac, orders: or, cycles: cy, faults: fa, recorder: rec}
+	or order.Service, cy cycle.Service, fa fault.Service, rec Recorder, tr Tracer) Service {
+	return &service{db: db, events: ev, customers: cu, parts: pa, actors: ac, orders: or, cycles: cy, faults: fa, recorder: rec, tracer: tr}
 }
 
 // errDuplicate aborts a line's transaction when its xid already exists.
@@ -91,33 +111,8 @@ func (s *service) Ingest(rc *reqctx.Context, body []byte, ndjson bool) (model.In
 			continue
 		}
 		nonBlank++
-		lineNo := i + 1
-		parseStart := time.Now()
-		e, faults, err := Parse(line, reg)
-		s.observeStage(stageParse, parseStart)
-		if err != nil {
-			if err := s.reject(rc, &resp, lineNo, bestEffortXID(line), err, line); err != nil {
-				return model.IngestResponse{}, dbFailed(rc, err, resp)
-			}
-			continue
-		}
-		storeStart := time.Now()
-		faults, err = s.storeLine(rc, e, faults)
-		s.observeStage(stageStore, storeStart)
-		var dup errDuplicate
-		switch {
-		case errors.As(err, &dup) && dup.storedHash == e.Hash:
-			resp.Duplicates++
-		case errors.As(err, &dup):
-			conflict := &errorhandler.Error{Code: errorhandler.CodeDuplicateConflict, Field: "xid", Message: "same xid, different payload; first kept"}
-			if err := s.reject(rc, &resp, lineNo, e.XID, conflict, e.Raw); err != nil {
-				return model.IngestResponse{}, dbFailed(rc, err, resp)
-			}
-		case err != nil:
+		if err := s.ingestLine(rc, &resp, reg, i+1, line); err != nil {
 			return model.IngestResponse{}, dbFailed(rc, err, resp)
-		default:
-			resp.Accepted++
-			resp.SoftFaults += len(faults)
 		}
 	}
 	if s.recorder != nil {
@@ -141,11 +136,99 @@ func (s *service) observeStage(stage string, start time.Time) {
 	}
 }
 
+// ingestLine handles one non-blank line and records its trace. A returned
+// error is a database failure that aborts the request.
+func (s *service) ingestLine(rc *reqctx.Context, resp *model.IngestResponse, reg model.Registry, lineNo int, line []byte) error {
+	tb := s.startTrace(rc, lineNo, line)
+	var (
+		e      model.Event
+		faults []model.Fault
+	)
+	parseStart := time.Now()
+	err := tb.Span(spanParse, func() (err error) { e, faults, err = Parse(line, reg); return err })
+	s.observeStage(stageParse, parseStart)
+	if err != nil {
+		tb.Trace().XID = bestEffortXID(line)
+		return s.rejectTraced(rc, tb, resp, lineNo, tb.Trace().XID, err, line)
+	}
+	identify(tb.Trace(), e)
+
+	storeStart := time.Now()
+	faults, err = s.storeLine(rc, tb, e, faults)
+	s.observeStage(stageStore, storeStart)
+	var (
+		dup       errDuplicate
+		lineFault *errorhandler.Error
+	)
+	switch {
+	case errors.As(err, &dup) && dup.storedHash == e.Hash:
+		resp.Duplicates++
+		s.finish(tb, traceDuplicate, "", "same xid and payload already stored; ignored")
+	case errors.As(err, &lineFault) && lineFault.Code != errorhandler.CodeDBUnavailable:
+		// master-data faults found inside the line's transaction (rolled back)
+		return s.rejectTraced(rc, tb, resp, lineNo, e.XID, lineFault, e.Raw)
+	case errors.As(err, &dup):
+		conflict := &errorhandler.Error{Code: errorhandler.CodeDuplicateConflict, Field: "xid", Message: "same xid, different payload; first kept"}
+		return s.rejectTraced(rc, tb, resp, lineNo, e.XID, conflict, e.Raw)
+	case err != nil:
+		s.finish(tb, traceError, string(errorhandler.CodeDBUnavailable), err.Error())
+		return err
+	default:
+		resp.Accepted++
+		resp.SoftFaults += len(faults)
+		tb.Trace().SoftFaults = faults
+		code, msg := "", ""
+		if len(faults) > 0 { // accepted with a flag: findable by the flag's code
+			code, msg = string(faults[0].Code), faults[0].Detail
+		}
+		s.finish(tb, traceAccepted, code, msg)
+	}
+	return nil
+}
+
+// rejectTraced records a rejected line as a fault and finishes its trace.
+func (s *service) rejectTraced(rc *reqctx.Context, tb *tracing.Builder, resp *model.IngestResponse, lineNo int, xid string, cause error, raw []byte) error {
+	err := tb.Span(spanFaultRecord, func() error { return s.reject(rc, resp, lineNo, xid, cause, raw) })
+	code, msg := string(errorhandler.CodeMalformedJSON), cause.Error()
+	var pe *errorhandler.Error
+	if errors.As(cause, &pe) {
+		code = string(pe.Code)
+	}
+	if err != nil {
+		s.finish(tb, traceError, string(errorhandler.CodeDBUnavailable), err.Error())
+		return err
+	}
+	s.finish(tb, traceRejected, code, msg)
+	return nil
+}
+
+func (s *service) startTrace(rc *reqctx.Context, lineNo int, line []byte) *tracing.Builder {
+	if s.tracer == nil {
+		return nil
+	}
+	tb := tracing.Start(time.Now())
+	t := tb.Trace()
+	t.RequestID, t.RunID, t.Line = rc.ID, rc.RunID, lineNo
+	t.Payload = string(line[:min(len(line), maxTracePayload)])
+	return tb
+}
+
+func (s *service) finish(tb *tracing.Builder, status, code, msg string) {
+	if s.tracer != nil {
+		s.tracer.Record(tb.Finish(status, code, msg))
+	}
+}
+
+func identify(t *model.Trace, e model.Event) {
+	t.XID, t.EventType, t.JobID, t.PartID, t.CustomerID = e.XID, string(e.Type), e.JobID, e.PartID, e.CustomerID
+	t.MachineID, t.CycleID, t.ComponentID = e.MachineID, e.CycleID, e.ComponentID
+}
+
 // storeLine writes one accepted line in its own transaction. Lock order is
 // always customer → part → actor → order → component part, so concurrent
 // lines cannot deadlock. Returns errDuplicate (transaction rolled back) when
 // the xid already exists.
-func (s *service) storeLine(rc *reqctx.Context, e model.Event, faults []model.Fault) ([]model.Fault, error) {
+func (s *service) storeLine(rc *reqctx.Context, tb *tracing.Builder, e model.Event, faults []model.Fault) ([]model.Fault, error) {
 	eventID, ok := s.events.ID(e.Type)
 	if !ok {
 		return nil, fmt.Errorf("ingest %s: event type %s not in registry", e.XID, e.Type)
@@ -154,57 +237,107 @@ func (s *service) storeLine(rc *reqctx.Context, e model.Event, faults []model.Fa
 	if e.ActorID != "" {
 		createdBy = e.ActorID
 	}
-	err := dbInLineTx(rc, s.db, func(lrc *reqctx.Context) error {
-		customerID, err := s.customers.FindOrCreate(lrc, e.CustomerID, createdBy)
-		if err != nil {
-			return err
-		}
-		partID, err := s.parts.FindOrCreate(lrc, e.PartID, e.Material, nil, createdBy)
-		if err != nil {
-			return err
-		}
-		actorID, err := s.actors.FindOrCreate(lrc, e.ActorID, createdBySystem)
-		if err != nil {
-			return err
-		}
-		o, err := s.orders.Lock(lrc, e.JobID, customerID, partID, createdBy)
-		if err != nil {
-			return err
-		}
-		inserted, storedHash, err := s.orders.RecordEvent(lrc, o, eventID, actorID, e, createdBy)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return errDuplicate{storedHash: storedHash}
-		}
-		applyFaults, err := s.orders.Apply(lrc, o, e, eventID, customerID, partID)
-		if err != nil {
-			return err
-		}
-		faults = append(faults, applyFaults...)
-		if e.Type == model.TypeCycleStart || e.Type == model.TypeCycleCompleted {
-			parent := partID
-			if parent == nil {
-				parent = o.PartID
-			}
-			cycleFaults, err := s.cycles.Record(lrc, o.ID, parent, e, createdBy)
-			if err != nil {
+	err := tb.Span(spanTransaction, func() error {
+		return dbInLineTx(rc, s.db, func(lrc *reqctx.Context) error {
+			var (
+				customerID, partID, actorID *string
+				o                           model.LockedOrder
+				inserted                    bool
+				storedHash                  string
+				applyFaults                 []model.Fault
+			)
+			if err := tb.Span("lookup.customer", func() (err error) { customerID, err = s.lookupCustomer(lrc, e); return err }); err != nil {
 				return err
 			}
-			faults = append(faults, cycleFaults...)
-		}
-		for _, f := range faults {
-			if err := s.faults.Record(lrc, rc.ID, e.XID, f.Code, f.Detail, nil); err != nil {
+			if err := tb.Span("lookup.part", func() (err error) { partID, err = s.lookupPart(lrc, e); return err }); err != nil {
 				return err
 			}
-		}
-		return nil
+			if err := tb.Span("actor.find_or_create", func() (err error) {
+				actorID, err = s.actors.FindOrCreate(lrc, e.ActorID, createdBySystem)
+				return err
+			}); err != nil {
+				return err
+			}
+			if err := tb.Span("order.lock", func() (err error) { o, err = s.orders.Lock(lrc, e.JobID, customerID, partID, createdBy); return err }); err != nil {
+				return err
+			}
+			if err := tb.Span("order.record_event", func() (err error) {
+				inserted, storedHash, err = s.orders.RecordEvent(lrc, o, eventID, actorID, e, createdBy)
+				if err == nil && !inserted {
+					return errDuplicate{storedHash: storedHash}
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+			if err := tb.Span("order.apply", func() (err error) {
+				applyFaults, err = s.orders.Apply(lrc, o, e, eventID, customerID, partID)
+				return err
+			}); err != nil {
+				return err
+			}
+			faults = append(faults, applyFaults...)
+			if e.Type == model.TypeCycleStart || e.Type == model.TypeCycleCompleted {
+				parent := partID
+				if parent == nil {
+					parent = o.PartID
+				}
+				var cycleFaults []model.Fault
+				if err := tb.Span("cycle.record", func() (err error) { cycleFaults, err = s.cycles.Record(lrc, o.ID, parent, e, createdBy); return err }); err != nil {
+					return err
+				}
+				faults = append(faults, cycleFaults...)
+			}
+			if len(faults) == 0 {
+				return nil
+			}
+			return tb.Span("fault.record_soft", func() error {
+				for _, f := range faults {
+					if err := s.faults.Record(lrc, rc.ID, e.XID, f.Code, f.Detail, nil); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
 	return faults, nil
+}
+
+// lookupCustomer resolves the event's customer; customers are master data, so
+// an unknown one rejects the line. Empty means the PLC didn't say (allowed).
+func (s *service) lookupCustomer(rc *reqctx.Context, e model.Event) (*string, error) {
+	if e.CustomerID == "" {
+		return nil, nil
+	}
+	id, found, err := s.customers.Lookup(rc, e.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &errorhandler.Error{Code: errorhandler.CodeUnknownCustomer, Field: "customer_id",
+			Message: fmt.Sprintf("customer %q is not in the customer master data", e.CustomerID)}
+	}
+	return &id, nil
+}
+
+// lookupPart resolves the event's part; parts are master data.
+func (s *service) lookupPart(rc *reqctx.Context, e model.Event) (*string, error) {
+	if e.PartID == "" {
+		return nil, nil
+	}
+	id, found, err := s.parts.Lookup(rc, e.PartID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &errorhandler.Error{Code: errorhandler.CodeUnknownPart, Field: "part_id",
+			Message: fmt.Sprintf("part %q is not in the part master data", e.PartID)}
+	}
+	return &id, nil
 }
 
 // reject records a hard-faulted line (outside any transaction) and adds it to
@@ -238,16 +371,22 @@ func log(rc *reqctx.Context) *slog.Logger {
 	return slog.Default()
 }
 
+// xidInText finds an xid in a line too broken to decode (e.g. truncated).
+var xidInText = regexp.MustCompile(`"xid"\s*:\s*"([^"\\]{1,128})"`)
+
 // bestEffortXID pulls the xid out of a line that failed validation, so the
 // rejection can still be traced to the PLC's event.
 func bestEffortXID(line []byte) string {
 	var v struct {
 		XID string `json:"xid"`
 	}
-	if json.Unmarshal(line, &v) != nil {
-		return ""
+	if json.Unmarshal(line, &v) == nil {
+		return v.XID
 	}
-	return v.XID
+	if m := xidInText.FindSubmatch(line); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 // nulEscape is a JSON-escaped NUL, which Postgres text and jsonb reject.

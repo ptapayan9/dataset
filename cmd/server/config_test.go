@@ -12,7 +12,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.HTTPAddr != ":8080" || cfg.DatabaseURL != "postgres://mes:mes@localhost:5432/mes?sslmode=disable" ||
 		cfg.DBMaxConns != 20 || cfg.MaxBodyBytes != 10485760 ||
-		cfg.CycleMin != 5*time.Minute || cfg.CycleMax != 15*time.Minute {
+		cfg.CycleMin != 5*time.Minute || cfg.CycleMax != 15*time.Minute || cfg.TraceKeep != 200000 {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
@@ -21,6 +21,7 @@ func TestLoadConfigInvalid(t *testing.T) {
 	for _, env := range []map[string]string{
 		{"MES_CYCLE_MIN": "five"},
 		{"MES_DB_MAX_CONNS": "0"},
+		{"MES_TRACE_KEEP": "-1"},
 		{"MES_CYCLE_MIN": "20m"}, // min > max
 	} {
 		if _, err := loadConfig(func(k string) string { return env[k] }); err == nil {

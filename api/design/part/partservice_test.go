@@ -89,3 +89,26 @@ func TestEmptySourceIDReturnsNil(t *testing.T) {
 		return err
 	})
 }
+
+func TestLookupNeverCreates(t *testing.T) {
+	db := testdb.New(t, "part")
+	s := part.NewService()
+	inTx(t, db, func(rc *reqctx.Context) error {
+		if _, err := s.FindOrCreate(rc, "part_1", "carbon", nil, "test"); err != nil {
+			return err
+		}
+		id, found, err := s.Lookup(rc, "part_1")
+		if err != nil || !found || id == "" {
+			t.Fatalf("known part: id %q found %v err %v", id, found, err)
+		}
+		_, found, err = s.Lookup(rc, "part_9999")
+		if err != nil || found {
+			t.Fatalf("unknown part: found %v err %v", found, err)
+		}
+		var n int
+		if err := rc.Tx().QueryRow(rc, `SELECT count(*) FROM part WHERE source_id = 'part_9999'`).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("lookup created a row (n=%d err=%v)", n, err)
+		}
+		return nil
+	})
+}
