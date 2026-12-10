@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MES — Product overview</title>
+<title>Data Ingestion — Product overview</title>
 <style>
 @font-face {
   font-family: "Archivo";
@@ -180,7 +180,7 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px
 <body>
 
 <header class="top">
-  <a class="mark" href="#architecture">MES</a>
+  <a class="mark" href="#architecture">Data Ingestion</a>
   <nav class="nav">
     <a href="#architecture">Architecture</a>
     <a href="#ingestion">Ingestion</a>
@@ -219,7 +219,7 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 40px
     <div class="link back" style="grid-column:2;grid-row:3"><code>GET /v1/*</code><div class="line"></div><span>JSON, refreshed every 5 s</span></div>
 
     <div class="node dark svc">
-      <span class="tag">MES service · Go</span><h4>One binary, layered by domain</h4>
+      <span class="tag">Data Ingestion service · Go</span><h4>One binary, layered by domain</h4>
       <div class="layers">
         <div class="layer"><b>Router</b><span>Request ID, run ID, metrics, read transaction, error codes to HTTP status</span></div>
         <div class="layer"><b>Handlers</b><span>Thin HTTP per entity: parse the request, call the service, return JSON</span></div>
@@ -508,7 +508,7 @@ go run ./cmd/plcsim replay -file data/plc_faults.jsonl</pre>
 </section>
 
 <footer>
-  <span class="mark">MES</span>
+  <span class="mark">Data Ingestion</span>
   <span>Go · Postgres · React · Prometheus</span>
 </footer>
 
