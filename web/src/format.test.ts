@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax } from './format'
+import { breakdownSegments, formatDeviation, formatDuration, humanize, parseFailure, timelineMax, formatDetail } from './format'
 
 describe('formatDuration', () => {
   it('formats minutes and zero-padded seconds', () => {
@@ -61,5 +61,35 @@ describe('timelineMax', () => {
   })
   it('handles an empty page', () => {
     expect(timelineMax([])).toBe(1800)
+  })
+})
+
+describe('parseFailure phases', () => {
+  const base = { reason_code: 'tool_change_overrun', breakdown_seconds: { tool_change: 900 } }
+  it('keeps valid phases in order', () => {
+    const f = parseFailure({
+      ...base,
+      phases: [
+        { phase: 'setup', seconds: 60, started_at: 'a', ended_at: 'b', details: { program: 'P-1' }, alarms: [] },
+        { phase: 'tool_change', seconds: 900, started_at: 'b', ended_at: 'c', details: {}, alarms: [{ code: 'TC-204', message: 'clamp', at: 'b' }] },
+      ],
+    })
+    expect(f?.phases?.map((p) => p.phase)).toEqual(['setup', 'tool_change'])
+    expect(f?.phases?.[1].alarms[0].code).toBe('TC-204')
+  })
+  it('drops malformed phases but keeps the failure', () => {
+    const f = parseFailure({ ...base, phases: [{ phase: 3 }, 'x'] })
+    expect(f?.reason_code).toBe('tool_change_overrun')
+    expect(f?.phases).toEqual([])
+  })
+})
+
+describe('formatDetail', () => {
+  it('formats seconds, timestamps, temperatures and plain values', () => {
+    expect(formatDetail('tool_wait_seconds', 325)).toEqual(['tool wait', '5m25s'])
+    expect(formatDetail('temp_actual_c', 172.4)).toEqual(['temp actual', '172.4 °C'])
+    expect(formatDetail('pressure_actual_bar', 6.6)).toEqual(['pressure actual', '6.6 bar'])
+    expect(formatDetail('requested_at', '2026-07-05T19:12:57Z')[1]).toMatch(/19:12|\d{1,2}:\d{2}/)
+    expect(formatDetail('reason', 'broken')).toEqual(['reason', 'broken'])
   })
 })

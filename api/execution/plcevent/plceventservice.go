@@ -50,12 +50,18 @@ type service struct {
 	orders    order.Service
 	cycles    cycle.Service
 	faults    fault.Service
+	recorder  Recorder
 }
 
-// NewService wires ingest to the services that own each table.
+// Recorder receives each request's line outcomes (lib/metrics implements it).
+type Recorder interface {
+	ObserveIngest(model.IngestResponse)
+}
+
+// NewService wires ingest to the services that own each table. rec may be nil.
 func NewService(db *datastore.DB, ev event.Service, cu customer.Service, pa part.Service, ac actor.Service,
-	or order.Service, cy cycle.Service, fa fault.Service) Service {
-	return &service{db: db, events: ev, customers: cu, parts: pa, actors: ac, orders: or, cycles: cy, faults: fa}
+	or order.Service, cy cycle.Service, fa fault.Service, rec Recorder) Service {
+	return &service{db: db, events: ev, customers: cu, parts: pa, actors: ac, orders: or, cycles: cy, faults: fa, recorder: rec}
 }
 
 // errDuplicate aborts a line's transaction when its xid already exists.
@@ -102,6 +108,9 @@ func (s *service) Ingest(rc *reqctx.Context, body []byte, ndjson bool) (model.In
 			resp.Accepted++
 			resp.SoftFaults += len(faults)
 		}
+	}
+	if s.recorder != nil {
+		s.recorder.ObserveIngest(resp)
 	}
 	log(rc).InfoContext(rc, "plc_batch_processed",
 		slog.Int("count", nonBlank),

@@ -73,6 +73,9 @@ func TestEveryRoutesPackageRegistered(t *testing.T) {
 	}
 }
 
+// noDBRoutes are read routes that deliberately need no database.
+var noDBRoutes = map[string]bool{"/v1/analytics/service": true}
+
 func TestIngestRouteHasNoRequestTx(t *testing.T) {
 	found := false
 	for _, rs := range routes.All(routes.Registered(routes.Deps{})) {
@@ -82,6 +85,10 @@ func TestIngestRouteHasNoRequestTx(t *testing.T) {
 				found = true
 				if rt.Tx != route.TxNone {
 					t.Fatal("ingest must not get a request-wide transaction")
+				}
+			case rt.Method == http.MethodGet && noDBRoutes[rt.Pattern]:
+				if rt.Tx != route.TxNone {
+					t.Errorf("%s must not open a transaction (health must work with the DB down)", rt.Pattern)
 				}
 			case rt.Method == http.MethodGet && strings.HasPrefix(rt.Pattern, "/v1/"):
 				if rt.Tx != route.TxRead {

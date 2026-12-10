@@ -52,6 +52,90 @@
                 }
             }
         },
+        "/v1/analytics/jobs/{job_id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "Analytics for one job: cycle timeline, components, phases, alarms, tools",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job (order) id",
+                        "name": "job_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.JobAnalytics"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/analytics/service": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "The MES service's own health: throughput, latency, errors, line outcomes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.ServiceMetrics"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/analytics/shopfloor": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "quality"
+                ],
+                "summary": "Shop-floor analytics: cycle times, top delay reasons, worst presses and tools, alarms",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.ShopFloor"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/cycles": {
             "get": {
                 "produces": [
@@ -332,6 +416,25 @@
                 "CodeDBUnavailable"
             ]
         },
+        "model.AlarmCount": {
+            "type": "object",
+            "required": [
+                "code",
+                "count",
+                "message"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "model.ComponentSummary": {
             "type": "object",
             "required": [
@@ -434,6 +537,37 @@
                 }
             }
         },
+        "model.CyclePoint": {
+            "type": "object",
+            "required": [
+                "completed_at",
+                "component_id",
+                "cycle_id",
+                "duration_seconds",
+                "machine_id",
+                "status"
+            ],
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "component_id": {
+                    "type": "string"
+                },
+                "cycle_id": {
+                    "type": "string"
+                },
+                "duration_seconds": {
+                    "type": "integer"
+                },
+                "machine_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "model.ErrorBody": {
             "type": "object",
             "required": [
@@ -450,6 +584,29 @@
                 },
                 "request_id": {
                     "type": "string"
+                }
+            }
+        },
+        "model.EventTotals": {
+            "type": "object",
+            "required": [
+                "accepted",
+                "duplicates",
+                "rejected",
+                "soft_faults"
+            ],
+            "properties": {
+                "accepted": {
+                    "type": "integer"
+                },
+                "duplicates": {
+                    "type": "integer"
+                },
+                "rejected": {
+                    "type": "integer"
+                },
+                "soft_faults": {
+                    "type": "integer"
                 }
             }
         },
@@ -495,6 +652,136 @@
                 },
                 "soft_faults": {
                     "type": "integer"
+                }
+            }
+        },
+        "model.JobAnalytics": {
+            "type": "object",
+            "required": [
+                "components",
+                "customer_id",
+                "cycle_time_seconds",
+                "cycles",
+                "failed",
+                "job_id",
+                "machines",
+                "part_id",
+                "pass_rate",
+                "passed",
+                "phase_totals",
+                "state",
+                "timeline",
+                "tool_changes",
+                "top_alarms"
+            ],
+            "properties": {
+                "components": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ComponentSummary"
+                    }
+                },
+                "customer_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "cycle_time_seconds": {
+                    "$ref": "#/definitions/model.Latency"
+                },
+                "cycles": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "machines": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "part_id": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "pass_rate": {
+                    "type": "number"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "phase_totals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.PhaseTotal"
+                    }
+                },
+                "state": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "timeline": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.CyclePoint"
+                    }
+                },
+                "tool_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ToolDelay"
+                    }
+                },
+                "top_alarms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.AlarmCount"
+                    }
+                }
+            }
+        },
+        "model.Latency": {
+            "type": "object",
+            "required": [
+                "p50",
+                "p95",
+                "p99"
+            ],
+            "properties": {
+                "p50": {
+                    "type": "number"
+                },
+                "p95": {
+                    "type": "number"
+                },
+                "p99": {
+                    "type": "number"
+                }
+            }
+        },
+        "model.MachineFailure": {
+            "type": "object",
+            "required": [
+                "avg_overrun_seconds",
+                "failed",
+                "machine_id",
+                "pass_rate"
+            ],
+            "properties": {
+                "avg_overrun_seconds": {
+                    "type": "number"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "machine_id": {
+                    "type": "string"
+                },
+                "pass_rate": {
+                    "type": "number"
                 }
             }
         },
@@ -631,6 +918,40 @@
                 }
             }
         },
+        "model.PhaseTotal": {
+            "type": "object",
+            "required": [
+                "phase",
+                "total_seconds"
+            ],
+            "properties": {
+                "phase": {
+                    "type": "string"
+                },
+                "total_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.ReasonCount": {
+            "type": "object",
+            "required": [
+                "avg_overrun_seconds",
+                "count",
+                "reason_code"
+            ],
+            "properties": {
+                "avg_overrun_seconds": {
+                    "type": "number"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "reason_code": {
+                    "type": "string"
+                }
+            }
+        },
         "model.RejectedLine": {
             "type": "object",
             "required": [
@@ -646,6 +967,105 @@
                 },
                 "xid": {
                     "type": "string"
+                }
+            }
+        },
+        "model.ServiceMetrics": {
+            "type": "object",
+            "required": [
+                "error_rate",
+                "events",
+                "events_per_second",
+                "ingest_latency_ms",
+                "read_latency_ms",
+                "requests_per_second",
+                "requests_total",
+                "uptime_seconds"
+            ],
+            "properties": {
+                "error_rate": {
+                    "description": "share of responses that were 5xx",
+                    "type": "number"
+                },
+                "events": {
+                    "$ref": "#/definitions/model.EventTotals"
+                },
+                "events_per_second": {
+                    "type": "number"
+                },
+                "ingest_latency_ms": {
+                    "$ref": "#/definitions/model.Latency"
+                },
+                "read_latency_ms": {
+                    "$ref": "#/definitions/model.Latency"
+                },
+                "requests_per_second": {
+                    "type": "number"
+                },
+                "requests_total": {
+                    "type": "integer"
+                },
+                "uptime_seconds": {
+                    "type": "number"
+                }
+            }
+        },
+        "model.ShopFloor": {
+            "type": "object",
+            "required": [
+                "cycle_time_seconds",
+                "cycles",
+                "pass_rate",
+                "phase_totals",
+                "tool_changes",
+                "top_alarms",
+                "top_reasons",
+                "worst_presses"
+            ],
+            "properties": {
+                "cycle_time_seconds": {
+                    "description": "p50/p95/p99 of completed cycles, in seconds",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.Latency"
+                        }
+                    ]
+                },
+                "cycles": {
+                    "type": "integer"
+                },
+                "pass_rate": {
+                    "type": "number"
+                },
+                "phase_totals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.PhaseTotal"
+                    }
+                },
+                "tool_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ToolDelay"
+                    }
+                },
+                "top_alarms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.AlarmCount"
+                    }
+                },
+                "top_reasons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ReasonCount"
+                    }
+                },
+                "worst_presses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.MachineFailure"
+                    }
                 }
             }
         },
@@ -695,6 +1115,33 @@
                     "type": "integer"
                 },
                 "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.ToolDelay": {
+            "type": "object",
+            "required": [
+                "avg_wait_seconds",
+                "broken_or_worn_rate",
+                "changes",
+                "tool_id",
+                "total_seconds"
+            ],
+            "properties": {
+                "avg_wait_seconds": {
+                    "type": "number"
+                },
+                "broken_or_worn_rate": {
+                    "type": "number"
+                },
+                "changes": {
+                    "type": "integer"
+                },
+                "tool_id": {
+                    "type": "string"
+                },
+                "total_seconds": {
                     "type": "integer"
                 }
             }

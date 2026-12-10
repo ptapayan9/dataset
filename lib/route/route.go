@@ -4,6 +4,8 @@
 package route
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -18,6 +20,10 @@ import (
 )
 
 const requestIDHeader = "X-Request-ID"
+
+// statusClientClosedRequest marks requests the client abandoned (nginx's 499):
+// not a server failure, so it never counts toward the 5xx error rate.
+const statusClientClosedRequest = 499
 
 // TxMode says whether Wrap opens a transaction for the request.
 type TxMode int
@@ -52,13 +58,39 @@ type Route struct {
 // Routes is what an entity package's handler exposes.
 type Routes []Route
 
-// Mount registers every route on mux, wrapped.
-func Mount(mux *http.ServeMux, db *datastore.DB, log *slog.Logger, rs ...Routes) {
+// Recorder receives request metrics (lib/metrics implements it).
+type Recorder interface {
+	ObserveRequest(route string, status int, d time.Duration)
+	InFlight(delta float64)
+}
+
+// Mount registers every route on mux, wrapped and, when rec is set, measured.
+func Mount(mux *http.ServeMux, db *datastore.DB, log *slog.Logger, rec Recorder, rs ...Routes) {
 	for _, routes := range rs {
 		for _, rt := range routes {
-			mux.Handle(rt.Method+" "+rt.Pattern, Wrap(rt, db, log))
+			pattern := rt.Method + " " + rt.Pattern
+			h := Wrap(rt, db, log)
+			if rec != nil {
+				h = measure(rec, pattern, h)
+			}
+			mux.Handle(pattern, h)
 		}
 	}
+}
+
+// measure records latency and status per route pattern (bounded labels).
+func measure(rec Recorder, pattern string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec.InFlight(1)
+		defer rec.InFlight(-1)
+		sr := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(sr, r)
+		if sr.status == 0 {
+			sr.status = http.StatusOK
+		}
+		rec.ObserveRequest(pattern, sr.status, time.Since(start))
+	})
 }
 
 // Wrap adapts a Route to http.Handler.
@@ -93,13 +125,17 @@ func Wrap(rt Route, db *datastore.DB, log *slog.Logger) http.Handler {
 			out, err = rt.Handler(rc)
 		}
 
-		if err != nil {
+		switch {
+		case err != nil && errors.Is(err, context.Canceled) && r.Context().Err() != nil:
+			reqLog.InfoContext(rc, "request_canceled_by_client")
+			rec.WriteHeader(statusClientClosedRequest)
+		case err != nil:
 			code, msg := errorhandler.Classify(err)
 			if errorhandler.Status(code) >= http.StatusInternalServerError {
 				reqLog.ErrorContext(rc, "request_failed", slog.String("code", string(code)), slog.Any("error", err))
 			}
 			response.WriteError(rec, id, code, msg)
-		} else {
+		default:
 			response.WriteJSON(rec, status, out)
 		}
 

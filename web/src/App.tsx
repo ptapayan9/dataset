@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { fetchCycles, fetchFaults, fetchSummary } from './fetchers'
+import { useCallback, useEffect, useState } from 'react'
+import { fetchCycles, fetchFaults, fetchServiceMetrics, fetchShopFloor, fetchSummary } from './fetchers'
+import { AnalyticsPanel } from './components/AnalyticsPanel'
+import { JobDrawer } from './components/JobDrawer'
 import { FailedCycles } from './components/FailedCycles'
 import { FaultSummary } from './components/FaultSummary'
 import { MachineTable } from './components/MachineTable'
@@ -22,7 +24,10 @@ export default function App() {
     POLL_MS,
     [machine, job, limit],
   )
+  const floor = usePolling(fetchShopFloor, POLL_MS, [])
+  const service = usePolling(fetchServiceMetrics, POLL_MS, [])
   const error = summary.error ?? faults.error ?? failed.error
+  const [drawerJob, openJob, closeJob] = useJobParam()
 
   const selectMachine = (m: string) => {
     setMachine(m)
@@ -38,6 +43,7 @@ export default function App() {
         {error ? 'Offline' : `Live · every ${POLL_MS / 1000}s`}
       </span>
     </nav>
+    <div className="layout">
     <main>
       <header className="hero">
         <h1>Cycle observability</h1>
@@ -86,6 +92,7 @@ export default function App() {
             cycles={failed.data.cycles}
             canLoadMore={failed.data.next_cursor !== '' && limit < MAX_ROWS}
             onLoadMore={() => setLimit((l) => Math.min(l + PAGE, MAX_ROWS))}
+            onOpenJob={openJob}
           />
         )}
       </section>
@@ -96,6 +103,29 @@ export default function App() {
         {faults.data && <FaultSummary faults={faults.data} />}
       </section>
     </main>
+    <AnalyticsPanel floor={floor.data} service={service.data} onOpenPress={selectMachine} />
+    </div>
+    {drawerJob && <JobDrawer jobID={drawerJob} onClose={closeJob} />}
     </>
   )
+}
+
+/** The open job lives in the URL (?job=job_0177) so a drill-down can be shared. */
+function useJobParam(): [string, (job: string) => void, () => void] {
+  const read = () => new URLSearchParams(window.location.search).get('job') ?? ''
+  const [job, setJob] = useState(read)
+  useEffect(() => {
+    const onPop = () => setJob(read())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const write = useCallback((next: string) => {
+    const url = new URL(window.location.href)
+    if (next) url.searchParams.set('job', next)
+    else url.searchParams.delete('job')
+    window.history.pushState(null, '', url)
+    setJob(next)
+  }, [])
+  const close = useCallback(() => write(''), [write])
+  return [job, write, close]
 }

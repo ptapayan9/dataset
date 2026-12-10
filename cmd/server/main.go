@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/ptapayan9/dataset/api/common/health"
 	"github.com/ptapayan9/dataset/api/design/actor"
 	"github.com/ptapayan9/dataset/api/design/customer"
@@ -19,11 +20,13 @@ import (
 	"github.com/ptapayan9/dataset/api/design/part"
 	"github.com/ptapayan9/dataset/api/execution/order"
 	"github.com/ptapayan9/dataset/api/execution/plcevent"
+	"github.com/ptapayan9/dataset/api/quality/analytics"
 	"github.com/ptapayan9/dataset/api/quality/cycle"
 	"github.com/ptapayan9/dataset/api/quality/fault"
 	"github.com/ptapayan9/dataset/cmd/server/routes"
 	"github.com/ptapayan9/dataset/db"
 	"github.com/ptapayan9/dataset/lib/datastore"
+	"github.com/ptapayan9/dataset/lib/metrics"
 	"github.com/ptapayan9/dataset/lib/route"
 	"github.com/ptapayan9/dataset/model"
 )
@@ -34,6 +37,8 @@ const (
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = 30 * time.Second
 	writeTimeout      = 60 * time.Second
+	// metricsSampleEvery is how often rolling rates are sampled.
+	metricsSampleEvery = 5 * time.Second
 )
 
 // @title			MES PLC ingest
@@ -70,12 +75,15 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
-	deps, err := wire(startCtx, ds, cfg)
+	m := metrics.New(time.Now())
+	go sampleMetrics(ctx, m)
+	deps, err := wire(startCtx, ds, cfg, m)
 	if err != nil {
 		return err
 	}
 	mux := http.NewServeMux()
-	route.Mount(mux, ds, log, routes.All(routes.Registered(deps))...)
+	route.Mount(mux, ds, log, m, routes.All(routes.Registered(deps))...)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(m.Registry, promhttp.HandlerOpts{}))
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -106,8 +114,23 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
+// sampleMetrics feeds the rolling requests/s and events/s until ctx ends.
+func sampleMetrics(ctx context.Context, m *metrics.Metrics) {
+	t := time.NewTicker(metricsSampleEvery)
+	defer t.Stop()
+	m.Sample(time.Now())
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			m.Sample(now)
+		}
+	}
+}
+
 // wire builds every service with its dependencies, then the handlers.
-func wire(ctx context.Context, ds *datastore.DB, cfg Config) (routes.Deps, error) {
+func wire(ctx context.Context, ds *datastore.DB, cfg Config, m *metrics.Metrics) (routes.Deps, error) {
 	events, err := event.NewService(ctx, ds)
 	if err != nil {
 		return routes.Deps{}, err
@@ -116,13 +139,14 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config) (routes.Deps, error
 	faults := fault.NewService(ds)
 	orders := order.NewService()
 	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
-	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults)
+	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults, m)
 	return routes.Deps{
-		Health:   health.NewHandler(health.NewService(ds)),
-		PLCEvent: plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
-		Order:    order.NewHandler(orders),
-		Cycle:    cycle.NewHandler(cycles),
-		Fault:    fault.NewHandler(faults),
+		Health:    health.NewHandler(health.NewService(ds)),
+		PLCEvent:  plcevent.NewHandler(ingest, cfg.MaxBodyBytes),
+		Order:     order.NewHandler(orders),
+		Cycle:     cycle.NewHandler(cycles),
+		Fault:     fault.NewHandler(faults),
+		Analytics: analytics.NewHandler(analytics.NewService(m)),
 		// scaffold:deps-wire
 	}, nil
 }

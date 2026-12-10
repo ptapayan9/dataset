@@ -38,19 +38,77 @@ export function humanize(code: string): string {
   return code.replaceAll('_', ' ')
 }
 
+/** A PLC alarm raised during a phase. */
+export interface Alarm {
+  code: string
+  message: string
+  at: string
+}
+
+/** One phase of a cycle as the PLC reports it. */
+export interface Phase {
+  phase: string
+  seconds: number
+  started_at: string
+  ended_at: string
+  details: Record<string, unknown>
+  alarms: Alarm[]
+}
+
 /** A failed cycle's breakdown, as the simulator and dummy dataset send it. */
 export interface Failure {
   reason_code: string
   breakdown_seconds: Record<string, number>
+  phases?: Phase[]
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function parsePhase(v: unknown): Phase | null {
+  if (!isObject(v) || typeof v.phase !== 'string' || typeof v.seconds !== 'number') return null
+  const alarms = Array.isArray(v.alarms)
+    ? v.alarms.filter((a): a is Alarm => isObject(a) && typeof a.code === 'string').map((a) => ({
+        code: a.code,
+        message: typeof a.message === 'string' ? a.message : '',
+        at: typeof a.at === 'string' ? a.at : '',
+      }))
+    : []
+  return {
+    phase: v.phase,
+    seconds: v.seconds,
+    started_at: typeof v.started_at === 'string' ? v.started_at : '',
+    ended_at: typeof v.ended_at === 'string' ? v.ended_at : '',
+    details: isObject(v.details) ? v.details : {},
+    alarms,
+  }
 }
 
 /** The API types failure as free-form JSON; return it only if it has the expected shape. */
 export function parseFailure(v: unknown): Failure | null {
-  if (typeof v !== 'object' || v === null) return null
-  const { reason_code, breakdown_seconds } = v as Record<string, unknown>
-  if (typeof reason_code !== 'string' || typeof breakdown_seconds !== 'object' || breakdown_seconds === null) return null
+  if (!isObject(v)) return null
+  const { reason_code, breakdown_seconds, phases } = v
+  if (typeof reason_code !== 'string' || !isObject(breakdown_seconds)) return null
   if (!Object.values(breakdown_seconds).every((n) => typeof n === 'number')) return null
-  return { reason_code, breakdown_seconds: breakdown_seconds as Record<string, number> }
+  const out: Failure = { reason_code, breakdown_seconds: breakdown_seconds as Record<string, number> }
+  if (Array.isArray(phases)) out.phases = phases.map(parsePhase).filter((p): p is Phase => p !== null)
+  return out
+}
+
+/** A detail key/value as [label, display value]; units come from the key's suffix. */
+export function formatDetail(key: string, value: unknown): [string, string] {
+  const strip = (suffix: string) => humanize(key.slice(0, -suffix.length))
+  if (key.endsWith('_seconds') && typeof value === 'number') return [strip('_seconds'), formatDuration(value)]
+  if (key.endsWith('_c') && typeof value === 'number') return [strip('_c'), `${value} °C`]
+  if (key.endsWith('_bar') && typeof value === 'number') return [strip('_bar'), `${value} bar`]
+  if (key.endsWith('_at') && typeof value === 'string') return [strip('_at'), formatTime(value)]
+  return [humanize(key), String(value)]
+}
+
+/** "2026-07-05T19:12:57Z" → local "Jul 5, 19:12:57". */
+export function formatTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 }
 
 const TIMELINE_FLOOR_SECONDS = 30 * 60

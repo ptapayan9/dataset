@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -196,5 +197,66 @@ func TestGenerateDeterministic(t *testing.T) {
 	_, _, b := generateSmall(t)
 	if !bytes.Equal(a, b) {
 		t.Fatal("same seed produced different output")
+	}
+}
+
+func TestGeneratePhaseDetail(t *testing.T) {
+	lines, _, _ := generateSmall(t)
+	wantDetails := map[string][]string{
+		"setup":         {"program", "operator_id", "first_part_check"},
+		"tool_change":   {"old_tool", "new_tool", "reason", "tool_cycles_used", "tool_wait_seconds"},
+		"material_wait": {"lot_id", "source", "requested_at", "delivered_at"},
+		"cure":          {"temp_setpoint_c", "temp_actual_c", "pressure_setpoint_bar", "pressure_actual_bar", "ramp_seconds"},
+		"operator_wait": {"operator_id", "shift", "reason"},
+	}
+	checked := 0
+	for _, l := range lines {
+		f, ok := l.Metadata["failure"].(map[string]any)
+		if !ok {
+			continue
+		}
+		checked++
+		phases, _ := f["phases"].([]any)
+		if len(phases) != 5 {
+			t.Fatalf("%s: %d phases", l.XID, len(phases))
+		}
+		ct := l.Metadata["cycle_time_seconds"].(float64)
+		cursor := l.Timestamp.Add(-time.Duration(ct) * time.Second)
+		var sum float64
+		order := []string{}
+		for _, raw := range phases {
+			p := raw.(map[string]any)
+			name := p["phase"].(string)
+			order = append(order, name)
+			start, _ := time.Parse(time.RFC3339, p["started_at"].(string))
+			end, _ := time.Parse(time.RFC3339, p["ended_at"].(string))
+			if !start.Equal(cursor) || end.Sub(start).Seconds() != p["seconds"].(float64) {
+				t.Fatalf("%s %s: phases must be contiguous from cycle start (start %v cursor %v)", l.XID, name, start, cursor)
+			}
+			cursor = end
+			sum += p["seconds"].(float64)
+			b := f["breakdown_seconds"].(map[string]any)
+			if b[name].(float64) != p["seconds"].(float64) {
+				t.Fatalf("%s %s: phase seconds differ from breakdown", l.XID, name)
+			}
+			d := p["details"].(map[string]any)
+			for _, k := range wantDetails[name] {
+				if _, ok := d[k]; !ok {
+					t.Fatalf("%s %s: missing detail %s", l.XID, name, k)
+				}
+			}
+			if name+"_overrun" == f["reason_code"] && len(p["alarms"].([]any)) == 0 {
+				t.Fatalf("%s: dominant phase %s has no alarms", l.XID, name)
+			}
+		}
+		if sum != ct || !cursor.Equal(l.Timestamp) {
+			t.Fatalf("%s: phases sum %v, want %v", l.XID, sum, ct)
+		}
+		if fmt.Sprint(order) != "[setup tool_change material_wait cure operator_wait]" {
+			t.Fatalf("%s: phase order %v", l.XID, order)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no failed cycles in fixture")
 	}
 }

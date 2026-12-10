@@ -26,9 +26,11 @@ The design doc is `docs/superpowers/specs/2026-12-10-plc-cycle-ingest-design.md`
  │ press_03 │──┤   (JSON or NDJSON batches)    │ 3. lock order, update │        │ cycle, part, customer,   │
  │   ...    │──┘                               │    state, pair cycles │        │ actor, event, ingest_fault│
  └──────────┘                                  └──────────┬────────────┘        └──────────────────────────┘
-                                                          │ GET /v1/cycles, /v1/orders, /v1/faults
+                                                          │ GET /v1/cycles, /v1/orders, /v1/analytics/*
+                                                          ├──────────────▶ Cycle page (React, :5173)
+                                                          │ GET /metrics (every 5 s)
                                                           ▼
-                                                 Cycle page (React, :5173)
+                                                 Prometheus (:9090)
 ```
 
 - **Event types are a fixed list** (the `event` table: `job_created`, `tool_ready`,
@@ -63,10 +65,10 @@ rules.
 ```
 cmd/{server,plcsim,gendata,scaffold}   binaries; cmd/server/routes is the route registry
 api/execution/{plcevent,order}         ingest, order state
-api/quality/{cycle,fault}              cycle judgement, bad PLC data
+api/quality/{cycle,fault,analytics}    cycle judgement, bad PLC data, analytics
 api/design/{event,part,customer,actor} master data
 api/common/health                      /healthz, /readyz
-model/  lib/  db/  web/  docs/swagger/
+model/  lib/ (incl. metrics)  db/  web/  docs/swagger/  ops/prometheus.yml
 ```
 
 ## Run it locally
@@ -151,13 +153,52 @@ local database predates the goose migrations: run the command above once.
 
 | Target | Does |
 |---|---|
-| `make up` | start Postgres |
+| `make up` | start Postgres and Prometheus |
 | `make run` | run the service |
 | `make web` | run the page |
 | `make test` | all Go tests (DB required) |
 | `make e2e` | full replay twice, checks totals |
 | `make swagger` / `make swagger-check` | regenerate API docs + page client / fail on drift |
 | `make scaffold DOMAIN=… ENTITY=…` | new entity package, registered |
+
+## Metrics and observability
+
+The service measures itself and the shop floor.
+
+**Service metrics (Prometheus).** The service exposes `/metrics`; `docker compose up` starts
+Prometheus on **http://localhost:9090**, scraping every 5 s and keeping 7 days.
+
+| Metric | Type | Labels | What it tells you |
+|---|---|---|---|
+| `mes_http_requests_total` | counter | `route`, `status` (2xx/4xx/5xx) | request rate and error rate per endpoint |
+| `mes_http_request_duration_seconds` | histogram | `route` | latency per endpoint (p50/p95/p99) |
+| `mes_http_requests_in_flight` | gauge | | concurrent requests |
+| `mes_plc_events_total` | counter | `result` (accepted / duplicate / rejected / soft_fault) | PLC lines by outcome |
+| `go_*`, `process_*` | | | memory, goroutines, CPU, open files |
+
+Labels are bounded (route patterns, not URLs; no job or event ids). A request the client
+abandons is recorded as `499`, so it never inflates the 5xx error rate.
+
+Example queries:
+
+```promql
+sum(rate(mes_plc_events_total[1m])) by (result)                                              # lines/s by outcome
+histogram_quantile(0.95, sum(rate(mes_http_request_duration_seconds_bucket{route="POST /v1/plc/events"}[5m])) by (le))  # ingest p95
+sum(rate(mes_http_requests_total{status="5xx"}[5m])) / sum(rate(mes_http_requests_total[5m]))  # error rate
+```
+
+**Analytics API**, which the page's right-hand panel and job drawer use:
+
+| Endpoint | Shows |
+|---|---|
+| `GET /v1/analytics/shopfloor` | pass rate, p50/p95/p99 cycle time, where time is lost by phase, top delay reasons, presses with most failures, tools costing the most change time, top PLC alarms |
+| `GET /v1/analytics/jobs/{job_id}` | one job: cycle-time timeline, components, phase split, alarms, tool changes, presses |
+| `GET /v1/analytics/service` | events/s and requests/s (last minute), ingest and read latency, 5xx rate, line outcomes, uptime (works even when the database is down) |
+
+**Why a cycle was slow.** Failed cycles carry the phases the PLC reported (setup, tool
+change, material wait, cure, operator wait) with details and alarms. Hover a phase on a cycle's
+timeline to see them; click a job to open its drill-down (`?job=job_0177` is shareable). What a
+PLC should send, and why, is in **[docs/plc-event-contract.md](docs/plc-event-contract.md)**.
 
 ## The dummy dataset
 
@@ -168,9 +209,10 @@ local database predates the goose migrations: run the command above once.
 - Each machine runs one cycle at a time. A cycle that would overlap the previous one is
   pushed back, keeping its length, so later cycles drift past their original times.
 - It gives each cycle a component (`part_1020-c03`), picked from 3–6 per part.
-- It adds a simulated `failure` to cycles outside 5–15 minutes: a reason plus a breakdown
-  of setup, material wait, tool change, cure and operator wait seconds. These are placeholders
-  until real PLCs report why a cycle ran long.
+- It adds a simulated `failure` to cycles outside 5–15 minutes: a reason, a breakdown of
+  setup, tool change, material wait, cure and operator wait seconds, and the same as
+  contiguous `phases` with details (tools, lots, temperatures, operators) and PLC alarms.
+  These are placeholders until real PLCs report them (see the PLC contract).
 - It keeps the source's 19 repeated event IDs on purpose, so the duplicate handling gets
   exercised.
 
@@ -183,6 +225,8 @@ local database predates the goose migrations: run the command above once.
 | GET | `/v1/cycles?status=&machine_id=&job_id=&component_id=&limit=&cursor=` | list of cycles |
 | GET | `/v1/orders/{job_id}` | order state, event history, per-component results |
 | GET | `/v1/faults/summary` | ingest fault counts by code |
+| GET | `/v1/analytics/shopfloor`, `/v1/analytics/jobs/{job_id}`, `/v1/analytics/service` | analytics (see Metrics and observability) |
+| GET | `/metrics` | Prometheus metrics |
 | GET | `/healthz`, `/readyz` | liveness, and database readiness |
 
 Every response carries an `X-Request-ID`, which also appears in the service's logs. Send a
