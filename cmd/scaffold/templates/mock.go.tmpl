@@ -1,0 +1,18 @@
+package {{.Entity}}
+
+import (
+	"{{.Module}}/lib/reqctx"
+	"{{.Module}}/model"
+)
+
+// MockService returns Item (with the requested id) or Err.
+type MockService struct {
+	Item model.{{.Title}}
+	Err  error
+}
+
+func (m *MockService) Get(_ *reqctx.Context, id string) (model.{{.Title}}, error) {
+	item := m.Item
+	item.ID = id
+	return item, m.Err
+}

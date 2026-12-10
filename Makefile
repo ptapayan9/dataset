@@ -11,3 +11,8 @@ swagger:
 # Fail if the committed spec or client is stale.
 swagger-check: swagger
 	git diff --exit-code -- docs/swagger web/src/api api cmd/server
+
+.PHONY: scaffold
+# Create a new entity package: make scaffold DOMAIN=quality ENTITY=widget
+scaffold:
+	go run ./cmd/scaffold -domain $(DOMAIN) -entity $(ENTITY)

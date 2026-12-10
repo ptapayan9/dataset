@@ -106,7 +106,7 @@ func TestNoDuplicatePatterns(t *testing.T) {
 			seen[key] = true
 		}
 	}
-	if len(seen) != 7 {
-		t.Fatalf("routes = %d, want 7", len(seen))
+	if len(seen) < 7 { // the 7 MES-1 endpoints; scaffolded entities add more
+		t.Fatalf("routes = %d, want at least 7", len(seen))
 	}
 }

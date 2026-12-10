@@ -117,7 +117,6 @@ func wire(ctx context.Context, ds *datastore.DB, cfg Config) (routes.Deps, error
 	orders := order.NewService()
 	cycles := cycle.NewService(parts, model.Window{Min: cfg.CycleMin, Max: cfg.CycleMax})
 	ingest := plcevent.NewService(ds, events, customer.NewService(), parts, actor.NewService(), orders, cycles, faults)
-	// scaffold:wire
 	return routes.Deps{
 		Health:   health.NewHandler(health.NewService(ds)),
 		PLCEvent: plcevent.NewHandler(ingest, cfg.MaxBodyBytes),

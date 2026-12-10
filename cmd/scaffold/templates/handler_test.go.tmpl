@@ -1,0 +1,25 @@
+package {{.Entity}}_test
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"{{.Module}}/api/{{.Domain}}/{{.Entity}}"
+	"{{.Module}}/lib/route"
+)
+
+func TestGetRoute(t *testing.T) {
+	mux := http.NewServeMux()
+	for _, rt := range {{.Entity}}.NewHandler(&{{.Entity}}.MockService{}).Routes() {
+		rt.Tx = route.TxNone // no database in handler tests
+		mux.Handle(rt.Method+" "+rt.Pattern, route.Wrap(rt, nil, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/{{.Entity}}s/x1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body)
+	}
+}
