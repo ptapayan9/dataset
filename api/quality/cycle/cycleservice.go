@@ -29,7 +29,9 @@ const cycleTimeTolerance = 1.0 // seconds
 type Service interface {
 	// Record stores one half of a component cycle (start or completion) on
 	// rc.Tx() and re-evaluates it once both halves exist. Either half may
-	// arrive first. Returns soft faults (cycle_time_mismatch).
+	// arrive first. The component must exist in the part master data
+	// (*errorhandler.Error CodeUnknownComponent otherwise). Returns soft
+	// faults (cycle_time_mismatch).
 	Record(rc *reqctx.Context, orderID string, parentPartID *string, e model.Event, createdBy string) ([]model.Fault, error)
 	Summary(rc *reqctx.Context) (model.Summary, error)
 	List(rc *reqctx.Context, f model.CycleFilter) (model.CyclePage, error)
@@ -65,10 +67,15 @@ func Evaluate(start, end *time.Time, w model.Window) (status model.CycleStatus, 
 }
 
 func (s *service) Record(rc *reqctx.Context, orderID string, parentPartID *string, e model.Event, createdBy string) ([]model.Fault, error) {
-	componentID, err := s.parts.FindOrCreate(rc, e.ComponentID, e.Material, parentPartID, createdBy)
+	cid, found, err := s.parts.Lookup(rc, e.ComponentID)
 	if err != nil {
 		return nil, fmt.Errorf("cycle %s: component: %w", e.CycleID, err)
 	}
+	if !found {
+		return nil, &errorhandler.Error{Code: errorhandler.CodeUnknownComponent, Field: "metadata.component_id",
+			Message: fmt.Sprintf("component %q is not in the part master data", e.ComponentID)}
+	}
+	componentID := &cid
 	half := cycleHalf{cycleID: e.CycleID, orderID: orderID, componentID: componentID, machineID: e.MachineID, createdBy: createdBy}
 	if e.Type == model.TypeCycleStart {
 		half.startedAt = &e.Timestamp

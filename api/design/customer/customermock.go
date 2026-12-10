@@ -14,3 +14,11 @@ func (m MockService) FindOrCreate(_ *reqctx.Context, sourceID, _ string) (*strin
 	id := "customer_" + sourceID
 	return &id, nil
 }
+
+// Lookup finds every non-empty id.
+func (m MockService) Lookup(_ *reqctx.Context, sourceID string) (string, bool, error) {
+	if m.Err != nil || sourceID == "" {
+		return "", false, m.Err
+	}
+	return "customer_" + sourceID, true, nil
+}

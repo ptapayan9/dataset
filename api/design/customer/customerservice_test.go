@@ -62,3 +62,24 @@ func TestEmptySourceIDReturnsNil(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLookupNeverCreates(t *testing.T) {
+	db := testdb.New(t, "customer")
+	err := db.InTx(context.Background(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rc := reqctx.New(context.Background(), "r", nil, nil).WithTx(tx)
+		s := customer.NewService()
+		if _, err := s.FindOrCreate(rc, "cust_1", "test"); err != nil {
+			return err
+		}
+		if id, found, err := s.Lookup(rc, "cust_1"); err != nil || !found || id == "" {
+			t.Fatalf("known: %q %v %v", id, found, err)
+		}
+		if _, found, err := s.Lookup(rc, "cust_ghost"); err != nil || found {
+			t.Fatalf("unknown: %v %v", found, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

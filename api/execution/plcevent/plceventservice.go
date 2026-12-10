@@ -103,11 +103,17 @@ func (s *service) Ingest(rc *reqctx.Context, body []byte, ndjson bool) (model.In
 		}
 		storeStart := time.Now()
 		faults, err = s.storeLine(rc, e, faults)
+		var lineFault *errorhandler.Error
 		s.observeStage(stageStore, storeStart)
 		var dup errDuplicate
 		switch {
 		case errors.As(err, &dup) && dup.storedHash == e.Hash:
 			resp.Duplicates++
+		case errors.As(err, &lineFault) && lineFault.Code != errorhandler.CodeDBUnavailable:
+			// master-data faults found inside the line's transaction (rolled back)
+			if err := s.reject(rc, &resp, lineNo, e.XID, lineFault, e.Raw); err != nil {
+				return model.IngestResponse{}, dbFailed(rc, err, resp)
+			}
 		case errors.As(err, &dup):
 			conflict := &errorhandler.Error{Code: errorhandler.CodeDuplicateConflict, Field: "xid", Message: "same xid, different payload; first kept"}
 			if err := s.reject(rc, &resp, lineNo, e.XID, conflict, e.Raw); err != nil {
@@ -155,11 +161,11 @@ func (s *service) storeLine(rc *reqctx.Context, e model.Event, faults []model.Fa
 		createdBy = e.ActorID
 	}
 	err := dbInLineTx(rc, s.db, func(lrc *reqctx.Context) error {
-		customerID, err := s.customers.FindOrCreate(lrc, e.CustomerID, createdBy)
+		customerID, err := s.lookupCustomer(lrc, e)
 		if err != nil {
 			return err
 		}
-		partID, err := s.parts.FindOrCreate(lrc, e.PartID, e.Material, nil, createdBy)
+		partID, err := s.lookupPart(lrc, e)
 		if err != nil {
 			return err
 		}
@@ -205,6 +211,39 @@ func (s *service) storeLine(rc *reqctx.Context, e model.Event, faults []model.Fa
 		return nil, fmt.Errorf("ingest %s: %w", e.XID, err)
 	}
 	return faults, nil
+}
+
+// lookupCustomer resolves the event's customer; customers are master data, so
+// an unknown one rejects the line. Empty means the PLC didn't say (allowed).
+func (s *service) lookupCustomer(rc *reqctx.Context, e model.Event) (*string, error) {
+	if e.CustomerID == "" {
+		return nil, nil
+	}
+	id, found, err := s.customers.Lookup(rc, e.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &errorhandler.Error{Code: errorhandler.CodeUnknownCustomer, Field: "customer_id",
+			Message: fmt.Sprintf("customer %q is not in the customer master data", e.CustomerID)}
+	}
+	return &id, nil
+}
+
+// lookupPart resolves the event's part; parts are master data.
+func (s *service) lookupPart(rc *reqctx.Context, e model.Event) (*string, error) {
+	if e.PartID == "" {
+		return nil, nil
+	}
+	id, found, err := s.parts.Lookup(rc, e.PartID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &errorhandler.Error{Code: errorhandler.CodeUnknownPart, Field: "part_id",
+			Message: fmt.Sprintf("part %q is not in the part master data", e.PartID)}
+	}
+	return &id, nil
 }
 
 // reject records a hard-faulted line (outside any transaction) and adds it to

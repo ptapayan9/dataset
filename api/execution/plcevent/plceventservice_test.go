@@ -3,6 +3,7 @@ package plcevent_test
 import (
 	"context"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"sync"
 
 	"errors"
@@ -230,6 +231,7 @@ func newIngest(t *testing.T) *ingestFixture {
 		t.Fatal(err)
 	}
 	parts := part.NewService()
+	seedMaster(t, db, []string{"cust_x"}, map[string][]string{"part_x": {"part_x-c01"}})
 	rec := &ingestRecorder{}
 	svc := plcevent.NewService(db, events, customer.NewService(), parts, actor.NewService(), order.NewService(),
 		cycle.NewService(parts, model.Window{Min: 5 * time.Minute, Max: 15 * time.Minute}), fault.NewService(db), rec)
@@ -354,6 +356,65 @@ func TestIngestConcurrentSameJob(t *testing.T) {
 	} {
 		if got := f.count(sql); got != want {
 			t.Errorf("%s = %d, want %d", sql, got, want)
+		}
+	}
+}
+
+// seedMaster loads customers, parts and their components (master data).
+func seedMaster(t *testing.T, db *datastore.DB, customers []string, parts map[string][]string) {
+	t.Helper()
+	err := db.InTx(context.Background(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rc := reqctx.New(context.Background(), "seed", nil, nil).WithTx(tx)
+		for _, c := range customers {
+			if _, err := customer.NewService().FindOrCreate(rc, c, "test"); err != nil {
+				return err
+			}
+		}
+		for p, comps := range parts {
+			parent, err := part.NewService().FindOrCreate(rc, p, "carbon", nil, "test")
+			if err != nil {
+				return err
+			}
+			for _, c := range comps {
+				if _, err := part.NewService().FindOrCreate(rc, c, "carbon", parent, "test"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIngestRejectsUnknownMasterData(t *testing.T) {
+	f := newIngest(t)
+	cycle := `,"metadata":{"cycle_id":"cyc_u","component_id":"part_x-c99"}`
+	resp := f.ingest(
+		strings.Replace(evLine("u1", "tool_ready", "job_1", 0, ""), `"part_x"`, `"part_9999"`, 1),
+		strings.Replace(evLine("u2", "tool_ready", "job_1", 1, ""), `"cust_x"`, `"cust_ghost"`, 1),
+		evLine("u3", "cycle_start", "job_1", 2, cycle),
+		evLine("ok", "tool_ready", "job_1", 3, ""),
+	)
+	want := []string{"MES-PLC-010", "MES-PLC-011", "MES-PLC-012"}
+	if resp.Accepted != 1 || len(resp.Rejected) != 3 {
+		t.Fatalf("resp = %+v", resp)
+	}
+	for i, r := range resp.Rejected {
+		if string(r.Code) != want[i] || r.Line != i+1 {
+			t.Errorf("rejected[%d] = %+v, want %s on line %d", i, r, want[i], i+1)
+		}
+	}
+	for sql, n := range map[string]int{
+		`SELECT count(*) FROM manufacturing_order_event`:                                              1,
+		`SELECT count(*) FROM part WHERE source_id = 'part_9999'`:                                     0,
+		`SELECT count(*) FROM customer WHERE source_id = 'cust_ghost'`:                                0,
+		`SELECT count(*) FROM part WHERE source_id = 'part_x-c99'`:                                    0,
+		`SELECT count(*) FROM ingest_fault WHERE code IN ('MES-PLC-010','MES-PLC-011','MES-PLC-012')`: 3,
+	} {
+		if got := f.count(sql); got != n {
+			t.Errorf("%s = %d, want %d", sql, got, n)
 		}
 	}
 }

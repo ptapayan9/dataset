@@ -21,6 +21,9 @@ const (
 	CodeUnknownEventType  Code = "MES-PLC-006"
 	CodeDuplicateConflict Code = "MES-PLC-008"
 	CodeInvalidValue      Code = "MES-PLC-009" // NUL characters or over-long identifiers Postgres can't store
+	CodeUnknownPart       Code = "MES-PLC-010" // part_id not in the part master data
+	CodeUnknownCustomer   Code = "MES-PLC-011" // customer_id not in the customer master data
+	CodeUnknownComponent  Code = "MES-PLC-012" // metadata.component_id not in the part master data
 )
 
 // Soft faults: the line is accepted with a fallback and the fault is recorded.
