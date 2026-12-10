@@ -1,0 +1,68 @@
+{
+    "xid":"evt_000001",
+    "timestamp":"2026-07-03T13:41:56Z", // # - transformed,
+    "state": "WIP", // WIP -> COMPLETED -> SCRAP -> HOLD NC 
+    "actor_id": "ptapayan", //operator ptapayan - // plc-machine,
+    "event_type":"cycle_start",
+    "cycle_state"
+    "job_id":"job_0080",
+    "part_id":"part_1015",
+    "customer": {
+            "priority":"normal",
+            "facility":"la_01"
+    },
+    "customer_id":"cust_nimbus",
+    "machine_id":null, // form of fallback when end-service receives - have some form of obeservability 
+    "material":"materlxyz", // Product - carbon_fiber_epoxy / materlxyz / materlxyz
+    "quantity":182, // decimal -- PLC (data type limited character)
+    "target_due_at":"2026-07-12T19:31:27Z",
+    "target_quantity":182,
+    "metadata":{
+     "cofffe_type":"la_01"
+    }
+}
+
+
+{"event_type":"cycle_completed","job_id":"job_0124","part_id":"part_1020","customer_id":"cust_helix","machine_id":"press_04","material":"phenolic_prepreg","quantity":7,"metadata":{"facility":"la_01","tool_id":"tool_25","cycle_time_seconds":1694}}
+{"event_id":"evt_000271","timestamp":"2026-07-08T14:58:32Z","event_type":"tool_ready","job_id":"job_0242","part_id":"part_1005","customer_id":"cust_quill","machine_id":"tooling_01","material":"carbon_fiber_epoxy","quantity":0,"metadata":{"facility":"la_01","tool_id":"tool_01"}}
+{"event_id":"evt_000315","timestamp":"2026-07-09T06:38:58Z","event_type":"inspection_failed","job_id":"job_0241","part_id":"part_1000","customer_id":"cust_orbit","machine_id":"qc_02","material":"glass_fiber_epoxy","quantity":2,"metadata":{"facility":"la_01","defect_code":"delamination","inspector_id":"insp_07"}}
+
+
+Table:
+
+XID: 
+
+    - Actor 
+        - id:
+        - username: ptapayan
+        - email: ptapayan@
+        - created_at: timestamp
+        - created_by: {{admin}}
+    - Event:
+        - id:
+        - event: {job_created} / {tool_ready}
+        - created_at
+        - created_by
+    - Part (Design File):
+        - id:
+        - partnumber: 1234-00-A
+        - unittype: EA
+        - weight:
+        - material
+    - Customer:
+        - id:
+        - name:
+        - created_at
+        - created_by
+
+    - ManufacturingOrder:
+        - id
+        - customer_id 
+        - part_id 
+        - event
+        - target_due
+        - target_quantity
+        - unit_price_estimate
+        - metadata (blob) "metadata":{{"cofffe_type":"la_01",}}}" // JSON 
+
+

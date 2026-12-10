@@ -1,0 +1,6 @@
+# Copy to backend.hcl. Bucket comes from infra/bootstrap.
+bucket       = "CHANGE-ME-tf-state"
+key          = "cluster/dev/terraform.tfstate"
+region       = "us-west-2"
+encrypt      = true
+use_lockfile = true # S3-native state locking (Terraform >= 1.10), no DynamoDB table needed

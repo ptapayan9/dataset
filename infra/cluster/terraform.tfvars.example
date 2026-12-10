@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars.
+name        = "mfg-events"
+environment = "dev"
+region      = "us-west-2"
+
+# Your public IP: curl -s https://checkip.amazonaws.com
+cluster_endpoint_public_access_cidrs = ["203.0.113.10/32"]

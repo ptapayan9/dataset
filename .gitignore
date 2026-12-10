@@ -1,0 +1,6 @@
+.claude/worktrees/
+.superpowers/
+data/
+web/node_modules/
+web/dist/
+*.out
