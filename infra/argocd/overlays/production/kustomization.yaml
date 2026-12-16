@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mes-production
+resources:
+  - ../../base
+labels:
+  - pairs:
+      environment: production
+    includeSelectors: false
+# The only differences between environments: replicas, limits, APP_ENV and the image.
+patches:
+  - target:
+      kind: Deployment
+      name: mes-demo
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: production
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+# promote-prod.yml pins the image by digest: kustomize edit set image <repo>=<repo>@sha256:<digest> (replaces newTag)
+images:
+  - name: 123456789012.dkr.ecr.us-west-2.amazonaws.com/mes-demo
+    newTag: REPLACE_WITH_COMMIT_SHA

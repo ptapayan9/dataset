@@ -324,7 +324,7 @@ Error codes:
 
 `infra/` has Terraform for an EKS cluster, Postgres (RDS) and the service behind a public load
 balancer, plus a `Dockerfile` for the image (`make image-push`). The mock PLC on your laptop then
-sends to the public URL with the ingest token. Step-by-step: [infra/README.md](infra/README.md).
+sends to the public URL with the ingest token. Step-by-step: [infra/README.md](infra/README.md). A separate PR-driven pipeline demo (FastAPI, ECR, Argo CD) is at the end of this file.
 
 ## Tests
 
@@ -344,3 +344,160 @@ scripts/e2e.sh                           # replays the full dataset twice and ch
 - **The page says "service unreachable"**: the Go service isn't running on `:8080`.
 - **Port 5432 is taken**: another Postgres is running locally. Stop it, or change the port
   mapping in `docker-compose.yml` and `MES_DATABASE_URL`.
+
+## MES demo: PR-driven image pipeline (FastAPI, ECR, Argo CD)
+
+A bare-bones second service that exists to prove the delivery pipeline: a small **FastAPI**
+app over JSON seed data (work orders, machine status, production counts), built into an image in CI,
+pushed to **ECR** with GitHub OIDC (no stored AWS keys), and deployed to EKS by **Argo CD**.
+It is separate from the Go service above and does not touch it.
+
+> **Everything here is a placeholder and nothing is deployed.** The AWS account `123456789012`,
+> region `us-west-2`, role ARN, cluster and node group names are examples. Nothing has been applied
+> to any AWS account or Argo CD. Before use, find-and-replace the account and region in
+> `.github/workflows/*.yml` and `infra/argocd/`.
+
+### What was added
+
+```
+mes-demo/                      the app (own Dockerfile, so the Go Dockerfile at the root is untouched)
+├── app/main.py                GET /health, /work-orders[/id], /machines[/id], /production-counts
+├── seed/*.json                work_orders, machines, production_counts
+├── migrations/                Alembic (env.py reads DATABASE_URL, default sqlite) + 0001 initial schema
+├── alembic.ini
+├── tests/                     pytest: API and migrations
+├── Dockerfile                 multi-stage, non-root UID 10001, HEALTHCHECK on /health
+└── requirements*.txt
+.github/workflows/
+├── ci.yml                     PR: test, migrations, build, push to ECR. develop: also bumps staging
+├── promote-prod.yml           main: verify image in ECR, pin production by digest (no rebuild)
+└── rollback.yml               manual: roll an Argo CD app back
+infra/terraform/               ECR, GitHub OIDC provider and role, node-role ECR pull access
+infra/argocd/
+├── base/                      deployment, service, migrate-job (PreSync hook), kustomization
+├── overlays/staging/          namespace mes-staging, 1 replica, small limits, tag set by CI
+├── overlays/production/       namespace mes-production, 3 replicas, bigger limits, digest pinned
+├── applications/              Argo CD Application CRDs: staging (develop), production (main)
+└── secret-db.example.yaml     placeholder for the DATABASE_URL Secret (not in any kustomization)
+```
+
+### Branch strategy and flow
+
+```
+any PR ──▶ test + migrations ──▶ build (smoke test) ──▶ push to ECR as mes-demo:<sha>
+merge into develop ──▶ same, then CI commits the new tag to overlays/staging ──▶ Argo CD syncs mes-staging
+merge develop into main ──▶ promote-prod.yml: tag exists in ECR? ──▶ pin overlays/production to its digest
+                            ──▶ a person syncs mes-demo-production in Argo CD
+```
+
+- **Any pull request, to any branch,** runs tests, validates migrations (sqlite and Postgres 16 service
+  container: upgrade, downgrade to base, upgrade), builds the image, smoke tests it, and pushes it to ECR
+  tagged with the commit SHA. On a PR the tag is the PR head commit (`github.sha` on a PR is a
+  throwaway merge commit); on a push it is `github.sha`. Tags are immutable, so a re-run reuses the existing image.
+- **Merge to `develop`** deploys staging: CI sets `newTag` in `overlays/staging/kustomization.yaml`
+  (`kustomize edit set image`) and commits it. Argo CD tracks `develop` there and syncs automatically.
+- **Merge `develop` into `main`** promotes. Nothing is rebuilt. `promote-prod.yml` reads the tag staging
+  runs, checks it exists in ECR (`aws ecr describe-images` over OIDC), looks up its digest, and pins
+  `overlays/production` to `repo@sha256:...`. The job waits on the GitHub **`production` environment**:
+  add required reviewers to it and that is the approval gate. The Argo CD production Application has **no
+  automated sync**, so someone also clicks Sync (or runs `argocd app sync mes-demo-production`).
+- `develop` is a long-lived branch created from `main`. The CI bot pushes to `develop` and `main` with
+  `GITHUB_TOKEN`; if you protect those branches, allow the bot or switch the bump to a PR.
+
+### CI stages (`.github/workflows/ci.yml`)
+
+| Job | What it does |
+|---|---|
+| **Test** | `pytest` |
+| **Validate migrations** | `alembic upgrade head`, `downgrade base`, `upgrade head` on sqlite and on a `postgres:16` service container |
+| **Build image** | `docker/setup-buildx-action` + `docker/build-push-action`, layer cache `type=gha`, loads the image, runs it and checks `/health` and the container health status. No AWS access |
+| **Push image to ECR (OIDC)** | `aws-actions/configure-aws-credentials` (role from `vars.AWS_ROLE_ARN`), `amazon-ecr-login`, `build-push-action` with `push: true` and the same cache, tagged with the commit SHA. Prints and exports the **image digest** |
+| **Bump staging image tag** | push to `develop` only |
+
+### Image references: tag in staging, digest in production
+
+Both overlays use kustomize `images:`. Staging uses `newTag: <sha>`. Production is pinned by digest, so what
+runs is exactly the bytes you tested even if a tag were ever moved:
+
+```sh
+kustomize edit set image <repo>=<repo>:<sha>              # tag (staging)
+kustomize edit set image <repo>=<repo>@sha256:<digest>    # digest (production)
+aws ecr describe-images --repository-name mes-demo --image-ids imageTag=<sha> --query 'imageDetails[0].imageDigest' --output text
+```
+
+The migrate Job in `base/` uses the same image entry, so the app and its migration always match.
+
+### Bootstrap order
+
+1. `cd infra/terraform && terraform init && terraform apply` (ECR repo, OIDC provider, CI role, node ECR pull policy).
+   Set `create_github_oidc_provider=false` if the account already has the GitHub provider.
+2. Put the `ci_role_arn` output in the repo variable **`AWS_ROLE_ARN`** (Settings, Variables).
+3. Create GitHub environments `staging` and `production` (reviewers on production). Add secrets
+   `ARGOCD_SERVER` and `ARGOCD_AUTH_TOKEN` to both for the rollback workflow.
+4. Install Argo CD on the cluster and give it read access to this private repo.
+5. Create the `mes-demo-db` Secret in `mes-staging` and `mes-production` (see `infra/argocd/secret-db.example.yaml`).
+6. `kubectl apply -f infra/argocd/applications/`.
+7. Create `develop` from `main` if it does not exist, then work through PRs.
+
+### Deploy and sync
+
+- **Staging**: Application `mes-demo-staging`, `targetRevision: develop`, `automated: {prune, selfHeal}`. A new
+  commit on `develop` syncs on its own. Check with `argocd app get mes-demo-staging`.
+- **Production**: Application `mes-demo-production`, `targetRevision: main`, **manual sync**, gated by the GitHub
+  `production` environment approval before the digest commit exists. Run `argocd app sync mes-demo-production`
+  (or Sync in the UI) once it lands.
+- Both Applications set `revisionHistoryLimit: 10`, retry with backoff, `RespectIgnoreDifferences=true`, and an
+  `ignoreDifferences` example for `/spec/replicas` (so an HPA can own replicas).
+
+### Database migrations
+
+Alembic lives in `mes-demo/migrations`; `DATABASE_URL` picks the database (default `sqlite:///./mes_demo.db`).
+`0001` creates `machine_status` and `work_orders`, matching the seed JSON.
+
+```sh
+cd mes-demo
+alembic upgrade head      # apply
+alembic downgrade base    # undo
+```
+
+On deploy, `base/migrate-job.yaml` runs `alembic upgrade head` with the new image as an Argo CD **PreSync hook**
+(sync-wave `-1`, delete policy `BeforeHookCreation`, `DATABASE_URL` from Secret `mes-demo-db`). It runs before the
+Deployment is touched; if it fails the sync fails and the old pods keep serving. Write migrations so the **previous**
+app version still works against the new schema (add columns before using them, drop them a release later), because a
+rollback restores old pods but does not downgrade the database. Downgrades are tested in CI but run by hand.
+
+### Rollback
+
+Fast path, from the CLI:
+
+```sh
+argocd app history mes-demo-staging                # IDs of earlier synced revisions
+argocd app set mes-demo-staging --sync-policy none # required: rollback is refused while auto-sync is on
+argocd app rollback mes-demo-staging <ID>
+```
+
+Why pause auto-sync: with `automated` on, Argo CD would see the cluster differ from git (still at the bad commit)
+and immediately sync forward again, undoing the rollback. The same workflow is available as
+**Actions, Rollback** (`.github/workflows/rollback.yml`): pick the environment and history ID; it disables
+auto-sync, rolls back, waits for the app to be healthy, and reminds you that auto-sync is off.
+
+The GitOps way is to revert the commit that changed the overlay tag and push it to `develop` (or `main`). Argo CD
+syncs the old tag and nothing is out of band. Prefer it for anything that is not an emergency. After an emergency
+rollback, do the revert, then turn auto-sync back on:
+`argocd app set mes-demo-staging --sync-policy automated --self-heal --auto-prune`.
+
+What protects you, honestly: **`selfHeal` reverts manual drift in the cluster back to git. It does not undo a bad
+commit.** A bad image is caught by the readiness probe plus `progressDeadlineSeconds` and `maxUnavailable: 0` (the
+rollout stalls, old pods keep serving, the app shows Degraded), and then you use the rollback above.
+
+### Run it locally
+
+```sh
+cd mes-demo
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+uvicorn app.main:app --port 8000        # then: curl localhost:8000/health
+docker build -t mes-demo . && docker run --rm -p 8000:8000 mes-demo
+```
+

@@ -1,0 +1,80 @@
+name: Promote to production
+
+# develop was merged into main. Promote the image that staging already runs.
+# No rebuild: the tag must already exist in ECR, and production is pinned to its digest.
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/argocd/overlays/staging/**
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT_ID: "123456789012"
+  ECR_REPOSITORY: mes-demo
+  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ecr-push' }}
+
+jobs:
+  promote:
+    name: Verify image in ECR and pin production
+    runs-on: ubuntu-latest
+    # Add required reviewers on the "production" environment in repo settings
+    # to turn this into an approval gate.
+    environment: production
+    permissions:
+      id-token: write
+      contents: write
+    concurrency:
+      group: promote-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize
+        run: |
+          curl -sSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Read the tag staging runs
+        id: tag
+        run: |
+          tag=$(grep -E '^\s+newTag:' infra/argocd/overlays/staging/kustomization.yaml | awk '{print $2}')
+          case "$tag" in ""|REPLACE_WITH_COMMIT_SHA) echo "staging has no real image tag yet"; exit 1;; esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Configure AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Verify the tag exists in ECR and resolve its digest
+        id: digest
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          case "$digest" in sha256:*) ;; *) echo "image $TAG not found in ECR"; exit 1;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$TAG -> $digest"
+      - name: Pin production to the digest
+        working-directory: infra/argocd/overlays/production
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          repo="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+          kustomize edit set image "$repo=$repo@$DIGEST"
+          kustomize build . | grep 'image:'
+      - name: Commit so Argo CD sees the new production revision
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add infra/argocd/overlays/production/kustomization.yaml
+          git diff --cached --quiet && { echo "production already pinned"; exit 0; }
+          git commit -m "chore(production): promote mes-demo $TAG (no rebuild)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Next step
+        run: echo "Sync mes-demo-production in Argo CD (manual sync by design)." >> "$GITHUB_STEP_SUMMARY"

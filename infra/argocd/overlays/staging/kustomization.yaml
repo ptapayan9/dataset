@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mes-staging
+resources:
+  - ../../base
+labels:
+  - pairs:
+      environment: staging
+    includeSelectors: false
+# The only differences between environments: replicas, limits, APP_ENV and the image.
+patches:
+  - target:
+      kind: Deployment
+      name: mes-demo
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: staging
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+# CI rewrites newTag on every push to develop: kustomize edit set image <repo>=<repo>:<sha>
+images:
+  - name: 123456789012.dkr.ecr.us-west-2.amazonaws.com/mes-demo
+    newTag: REPLACE_WITH_COMMIT_SHA

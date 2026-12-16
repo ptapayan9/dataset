@@ -1,0 +1,58 @@
+[
+  {
+    "machine_id": "press_01",
+    "work_order_id": "WO-1001",
+    "hour": "2026-12-16T06:00:00Z",
+    "good": 58,
+    "scrap": 2
+  },
+  {
+    "machine_id": "press_01",
+    "work_order_id": "WO-1001",
+    "hour": "2026-12-16T07:00:00Z",
+    "good": 61,
+    "scrap": 1
+  },
+  {
+    "machine_id": "press_01",
+    "work_order_id": "WO-1001",
+    "hour": "2026-12-16T08:00:00Z",
+    "good": 60,
+    "scrap": 0
+  },
+  {
+    "machine_id": "press_02",
+    "work_order_id": "WO-1002",
+    "hour": "2026-12-16T06:00:00Z",
+    "good": 30,
+    "scrap": 1
+  },
+  {
+    "machine_id": "press_02",
+    "work_order_id": "WO-1002",
+    "hour": "2026-12-16T07:00:00Z",
+    "good": 28,
+    "scrap": 2
+  },
+  {
+    "machine_id": "press_02",
+    "work_order_id": "WO-1002",
+    "hour": "2026-12-16T08:00:00Z",
+    "good": 31,
+    "scrap": 0
+  },
+  {
+    "machine_id": "press_01",
+    "work_order_id": "WO-1004",
+    "hour": "2026-12-16T06:00:00Z",
+    "good": 75,
+    "scrap": 3
+  },
+  {
+    "machine_id": "press_01",
+    "work_order_id": "WO-1004",
+    "hour": "2026-12-16T07:00:00Z",
+    "good": 80,
+    "scrap": 1
+  }
+]

@@ -1,0 +1,56 @@
+name: Rollback
+
+# Roll an Argo CD application back to an earlier synced revision.
+# Needs environment secrets ARGOCD_SERVER and ARGOCD_AUTH_TOKEN on both the
+# "staging" and "production" GitHub environments (placeholders until set).
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to roll back
+        type: choice
+        options: [staging, production]
+        required: true
+      revision_id:
+        description: History ID from `argocd app history mes-demo-<env>`
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      ARGOCD_SERVER: ${{ secrets.ARGOCD_SERVER }}
+      ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+      ARGOCD_OPTS: --grpc-web
+      APP: mes-demo-${{ inputs.environment }}
+      REVISION_ID: ${{ inputs.revision_id }}
+    steps:
+      - name: Check revision id
+        run: |
+          case "$REVISION_ID" in ""|*[!0-9]*) echo "revision_id must be a number"; exit 1;; esac
+      - name: Install argocd CLI
+        run: |
+          curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/download/v2.13.3/argocd-linux-amd64
+          chmod +x argocd
+          sudo mv argocd /usr/local/bin/argocd
+      - name: History before
+        run: argocd app history "$APP"
+      - name: Disable auto-sync (rollback is refused otherwise)
+        run: argocd app set "$APP" --sync-policy none
+      - name: Roll back
+        run: argocd app rollback "$APP" "$REVISION_ID" --prune
+      - name: Wait for healthy
+        run: argocd app wait "$APP" --health --timeout 300
+      - name: Reminder
+        run: |
+          {
+            echo "Auto-sync is now OFF for $APP."
+            echo "Fix forward or git revert the bad commit, then re-enable with:"
+            echo "argocd app set $APP --sync-policy automated --self-heal --auto-prune"
+          } >> "$GITHUB_STEP_SUMMARY"

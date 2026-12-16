@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mes-demo-production
+  namespace: argocd
+spec:
+  project: default
+  # Keep the last 10 synced revisions so `argocd app rollback` has targets.
+  revisionHistoryLimit: 10
+  source:
+    # Private repo: register it in Argo CD first (repo credentials).
+    repoURL: https://github.com/ptapayan9/dataset.git
+    targetRevision: main
+    path: infra/argocd/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mes-production
+  # Example: let an HPA own the replica count without Argo CD fighting it.
+  # Only honored during sync because of RespectIgnoreDifferences=true below.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    # No `automated` block: production is synced by hand (argocd app sync or the UI)
+    # after promote-prod.yml, which itself waits on the GitHub "production"
+    # environment approval. To auto-sync instead, add automated: {prune: true, selfHeal: true}.
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
