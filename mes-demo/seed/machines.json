@@ -1,0 +1,30 @@
+[
+  {
+    "id": "press_01",
+    "name": "Stamping Press 1",
+    "status": "running",
+    "current_work_order": "WO-1001",
+    "updated_at": "2026-12-16T08:00:00Z"
+  },
+  {
+    "id": "press_02",
+    "name": "Stamping Press 2",
+    "status": "running",
+    "current_work_order": "WO-1002",
+    "updated_at": "2026-12-16T08:00:00Z"
+  },
+  {
+    "id": "press_03",
+    "name": "Stamping Press 3",
+    "status": "idle",
+    "current_work_order": null,
+    "updated_at": "2026-12-16T07:42:00Z"
+  },
+  {
+    "id": "press_04",
+    "name": "Stamping Press 4",
+    "status": "down",
+    "current_work_order": null,
+    "updated_at": "2026-12-16T06:15:00Z"
+  }
+]

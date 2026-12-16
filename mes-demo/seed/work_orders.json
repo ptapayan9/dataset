@@ -1,0 +1,47 @@
+[
+  {
+    "id": "WO-1001",
+    "part_number": "BRKT-220",
+    "description": "Mounting bracket, 2mm steel",
+    "quantity": 500,
+    "status": "in_progress",
+    "machine_id": "press_01",
+    "due_date": "2026-12-18"
+  },
+  {
+    "id": "WO-1002",
+    "part_number": "PNL-045",
+    "description": "Side panel, aluminum",
+    "quantity": 250,
+    "status": "in_progress",
+    "machine_id": "press_02",
+    "due_date": "2026-12-19"
+  },
+  {
+    "id": "WO-1003",
+    "part_number": "CLP-310",
+    "description": "Retaining clip",
+    "quantity": 2000,
+    "status": "queued",
+    "machine_id": "press_03",
+    "due_date": "2026-12-22"
+  },
+  {
+    "id": "WO-1004",
+    "part_number": "BRKT-221",
+    "description": "Mounting bracket, 3mm steel",
+    "quantity": 300,
+    "status": "completed",
+    "machine_id": "press_01",
+    "due_date": "2026-12-14"
+  },
+  {
+    "id": "WO-1005",
+    "part_number": "HSG-118",
+    "description": "Sensor housing",
+    "quantity": 120,
+    "status": "queued",
+    "machine_id": "press_02",
+    "due_date": "2026-12-23"
+  }
+]
