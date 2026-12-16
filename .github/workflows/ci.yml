@@ -1,0 +1,194 @@
+name: CI
+
+# Every pull request (any base branch) is tested, built and pushed to ECR.
+# A push to develop does the same and then bumps the staging overlay.
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+env:
+  # Placeholders. Nothing here is a secret; there are no stored AWS keys.
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT_ID: "123456789012"
+  ECR_REPOSITORY: mes-demo
+  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ecr-push' }}
+  # github.sha on push. On pull_request github.sha is a synthetic merge commit,
+  # so tag with the PR head commit instead: a SHA you can find in git.
+  IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mes-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: mes-demo/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  migrations:
+    name: Validate migrations (sqlite and Postgres 16)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mes-demo
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mes
+          POSTGRES_PASSWORD: mes
+          POSTGRES_DB: mes
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mes"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: mes-demo/requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: sqlite - upgrade, downgrade, upgrade
+        env:
+          DATABASE_URL: sqlite:///./ci.db
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+      - name: Postgres - upgrade, downgrade, upgrade
+        env:
+          DATABASE_URL: postgresql+psycopg2://mes:mes@localhost:5432/mes
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+
+  build:
+    name: Build image (no AWS access)
+    needs: [test, migrations]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image with layer cache
+        uses: docker/build-push-action@v6
+        with:
+          context: mes-demo
+          push: false
+          load: true
+          tags: mes-demo:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test the image (run, health check, /health)
+        run: |
+          docker run -d --name mes --health-interval 2s --health-start-period 1s -p 8000:8000 mes-demo:ci
+          for _ in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' mes)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          echo "container health: $status"
+          [ "$status" = healthy ]
+          curl -fsS localhost:8000/health
+          docker rm -f mes
+
+  push-to-ecr:
+    name: Push image to ECR (OIDC)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Configure AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Check whether this tag is already in ECR (tags are immutable)
+        id: existing
+        run: |
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$IMAGE_TAG" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [ -n "$digest" ] && [ "$digest" != None ]; then
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push image to ECR, tagged with the commit SHA
+        id: push
+        if: steps.existing.outputs.digest == ''
+        uses: docker/build-push-action@v6
+        with:
+          context: mes-demo
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Image digest
+        id: digest
+        run: |
+          digest="${{ steps.push.outputs.digest || steps.existing.outputs.digest }}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $ECR_REPOSITORY:$IMAGE_TAG -> $digest"
+          {
+            echo "### Image"
+            echo "- tag: \`$IMAGE_TAG\`"
+            echo "- digest: \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-staging:
+    name: Bump staging image tag (develop only)
+    needs: push-to-ecr
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+      - name: Install kustomize
+        run: |
+          curl -sSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Set staging image tag to this commit
+        working-directory: infra/argocd/overlays/staging
+        run: |
+          repo="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+          kustomize edit set image "$repo=$repo:$IMAGE_TAG"
+          kustomize build . | grep 'image:'
+      - name: Commit so Argo CD syncs it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add infra/argocd/overlays/staging/kustomization.yaml
+          git diff --cached --quiet && { echo "already at this tag"; exit 0; }
+          git commit -m "chore(staging): deploy mes-demo $IMAGE_TAG"
+          git pull --rebase origin develop
+          git push origin HEAD:develop
