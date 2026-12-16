@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mes-demo-staging
+  namespace: argocd
+spec:
+  project: default
+  # Keep the last 10 synced revisions so `argocd app rollback` has targets.
+  revisionHistoryLimit: 10
+  source:
+    # Private repo: register it in Argo CD first (repo credentials).
+    repoURL: https://github.com/ptapayan9/dataset.git
+    targetRevision: develop
+    path: infra/argocd/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mes-staging
+  # Example: let an HPA own the replica count without Argo CD fighting it.
+  # Only honored during sync because of RespectIgnoreDifferences=true below.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    # selfHeal reverts manual cluster drift back to git. It does NOT undo a bad
+    # commit: that needs a git revert or the rollback workflow.
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

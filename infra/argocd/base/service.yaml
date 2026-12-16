@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mes-demo
+  labels:
+    app: mes-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: mes-demo
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

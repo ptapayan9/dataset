@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mes-demo
+  labels:
+    app: mes-demo
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  # A rollout that never becomes ready is marked failed after 2 minutes
+  # (Argo CD shows Degraded) instead of hanging forever.
+  progressDeadlineSeconds: 120
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: mes-demo
+  template:
+    metadata:
+      labels:
+        app: mes-demo
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: mes-demo
+          # Tag or digest is set per environment by the overlays (kustomize images).
+          image: 123456789012.dkr.ecr.us-west-2.amazonaws.com/mes-demo:REPLACE_WITH_COMMIT_SHA
+          ports:
+            - containerPort: 8000
+          env:
+            - name: APP_ENV
+              value: base
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
